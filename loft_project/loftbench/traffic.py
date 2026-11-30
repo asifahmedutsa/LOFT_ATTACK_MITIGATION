@@ -5,6 +5,7 @@ same (domain, seed) yields identical benign traffic under every attack variant
 and every defense (paired comparisons). Ground-truth labels come from traffic
 provenance, never from features.
 """
+import dataclasses
 from dataclasses import dataclass
 
 import numpy as np
@@ -194,6 +195,19 @@ def generate_attack(variant: AttackVariant, start: float, duration: float,
                 live.extend(new)
                 if owner_out is not None:
                     owner_out.extend([a] * n_new)
+            shots = np.zeros(0, dtype=np.int64)
+            if variant.oneshot_per_new > 0 and n_new > 0:
+                n_s = variant.oneshot_per_new * n_new
+                shots = np.arange(next_fid, next_fid + n_s, dtype=np.int64)
+                next_fid += n_s
+                if variant.src_mode == "host":
+                    flow_src.extend([host_ip] * n_s)
+                elif variant.src_mode == "pool":
+                    flow_src.extend((pool_base + rng.integers(0, 256, n_s)).tolist())
+                else:
+                    flow_src.extend(rng.integers(0x01000000, 0xDF000000, n_s).tolist())
+                if owner_out is not None:
+                    owner_out.extend([a] * n_s)
             if not variant.refresh:
                 # Flood (rDefender's LA/HA): only this burst's new flows, one packet each.
                 f = np.array(live[len(live) - max(n_new, 0):], dtype=np.int64)
@@ -201,6 +215,7 @@ def generate_attack(variant: AttackVariant, start: float, duration: float,
                 lo, hi = variant.pkts_per_refresh
                 reps = rng.integers(lo, hi + 1, len(live))
                 f = np.repeat(np.array(live), reps)
+            f = np.concatenate([f, shots]) if len(shots) else f
             order = rng.permutation(len(f))
             f = f[order]
             tt = t + np.arange(len(f)) / variant.burst_pps
@@ -253,3 +268,33 @@ def build_traffic(profile, domain_idx: int, variant, seed: int,
     flow_anchor = None if banc is None else np.concatenate([banc, asrc])
     return Traffic(t[order], fid[order], size[order], flow_attack, flow_src, flow_kind,
                    intervals, flow_owner, flow_anchor=flow_anchor)
+
+
+def replay_crowd(tr: Traffic, seed: int, duration: float) -> Traffic:
+    """Crowd RH (docs/keepalive_prereg.md): every flash-crowd flow keeps its start time but takes the
+    packet times (relative to its first packet) and sizes of a benign replayed flow drawn at random,
+    so the crowd contains periodic flows in the replay's proportion."""
+    rng = _rng("replay-crowd", seed)
+    crowd = tr.flow_kind[tr.pkt_fid] == KIND_CODE["flash"]
+    donors = np.flatnonzero((tr.flow_kind == TRACE_KIND) & (tr.flow_owner < 0))
+    fids = np.unique(tr.pkt_fid[crowd])
+    t0 = np.full(tr.n_flows, np.inf)
+    np.minimum.at(t0, tr.pkt_fid, tr.pkt_t)
+    order = np.lexsort((tr.pkt_t, tr.pkt_fid))
+    f_sorted = tr.pkt_fid[order]
+    lo, hi = np.searchsorted(f_sorted, donors), np.searchsorted(f_sorted, donors, side="right")
+    lo, hi = lo[hi > lo], hi[hi > lo]          # donors with at least one packet in the run
+    pick = rng.integers(0, len(lo), len(fids))
+    nt, nf, ns = [], [], []
+    for fid, k in zip(fids, pick):
+        idx = order[lo[k]:hi[k]]
+        nt.append(t0[fid] + tr.pkt_t[idx] - tr.pkt_t[idx[0]])
+        nf.append(np.full(len(idx), fid, np.int32))
+        ns.append(tr.pkt_size[idx])
+    t = np.concatenate([tr.pkt_t[~crowd]] + nt)
+    fid = np.concatenate([tr.pkt_fid[~crowd]] + nf)
+    size = np.concatenate([tr.pkt_size[~crowd]] + ns)
+    keep = t < duration
+    t, fid, size = t[keep], fid[keep], size[keep]
+    o = np.argsort(t, kind="stable")
+    return dataclasses.replace(tr, pkt_t=t[o], pkt_fid=fid[o].astype(np.int32), pkt_size=size[o].astype(np.int32))
