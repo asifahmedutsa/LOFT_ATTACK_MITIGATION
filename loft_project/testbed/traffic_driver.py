@@ -28,7 +28,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from loftbench.config import attack_variant  # noqa: E402
 from loftbench.data import profile_of  # noqa: E402
 from loftbench.ports import assign_ports  # noqa: E402
-from loftbench.traffic import KIND_CODE, build_traffic  # noqa: E402
+from loftbench.traffic import KIND_CODE, build_traffic, replay_crowd  # noqa: E402
 
 CROWD_HOST = 2   # F<k>H: benign host 2 (d1h3, on s13) sends every crowd flow
 
@@ -88,13 +88,15 @@ def main():
         # which scales the trace's packets and new flows per second alike.
         f = "new_flow_rate" if hasattr(prof, "new_flow_rate") else "rate_pps"
         prof = dataclasses.replace(prof, **{f: a.benign_scale * getattr(prof, f)})
-    one_host = a.variant.startswith("F") and a.variant.endswith("H")
+    one_host = a.variant.startswith("F") and a.variant.endswith(("H", "R"))
     if a.variant.startswith("F"):
         # F<k>: benign flash crowds without attack, as in loftbench.sweeps (E8): three 12 s
         # crowds per 300 s at k times the domain's new-flow rate, from many external sources.
         # Trace domains take k times the replay's own new-flow rate (loftbench.trace.flash_crowds).
         # F<k>H (docs/flash2_prereg.md): the same crowds, all sent by benign host 2.
-        k = a.variant[1:].rstrip("H")
+        # F<k>R (crowd RH, docs/keepalive_prereg.md): as F<k>H, but each crowd flow replays the
+        # packet times and sizes of a benign replayed flow drawn at random.
+        k = a.variant[1:].rstrip("HR")
         if hasattr(prof, "new_flow_rate"):
             prof = dataclasses.replace(prof, flash_events=3, flash_rate=int(k) * prof.new_flow_rate,
                                        flash_len=12.0)
@@ -103,6 +105,8 @@ def main():
     if a.mode == "benign":
         # Benign flows do not depend on the attack, so any variant gives the same schedule.
         tr = build_traffic(prof, didx, None, a.seed, a.duration, a.start)
+        if a.variant.startswith("F") and a.variant.endswith("R"):
+            tr = replay_crowd(tr, a.seed, a.duration)
         port = int(a.share.split("/")[0])
     else:
         # A trailing "M" (for example A2M): the same attack from a fresh source MAC per flow,

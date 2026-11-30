@@ -73,7 +73,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from loftbench.baselines import FloRa, FTMaster, FTODDetector, FTODefender, FTOP, RDefender, SIFT, TableGuard  # noqa: E402
 from loftbench.baselines import _SourceBlock  # noqa: E402
 from loftbench.cbjson import CatBoostJSON  # noqa: E402
-from loftbench.defenses import DMSBTT, DualGuard, EvictBlock, FloodGuard, PortGuard  # noqa: E402
+from loftbench.defenses import DMSBTT, DualGuard, EvictBlock, FloodGuard, KeepAliveBlock, PortGuard  # noqa: E402
 from loftbench.ensjson import EnsembleJSON  # noqa: E402
 from loftbench.fairevictq import QuarantineFairEvict, _parse as feq_parse  # noqa: E402
 from loftbench.lgbjson import LGBMLRJSON  # noqa: E402
@@ -99,7 +99,7 @@ DEFENSES = ("none", "evict", "sift", "tableguard", "dualguard", "dms-btt", "port
             "dualguard+fairevictq", "ensguard", "ensguard-v4lite", "ensguard-v5", "ensguard-v5-noml",
             "ftodefender", "ensguard-v6", "fever", "fever-fl", "fever-fl-bag", "fever-fl-ll", "fever-fl-ll-pg",
             "fever-fl-ll-noing", "fever-ll-local", "fever-ll-novol", "fever-noml", "ftmaster-pool", "ftop-pool", "ftodefender-pool", "flora-pool", "dms-btt-pool",
-            "dms-btt-h1", "dms-btt-h1-pool") + tuple(SENS)
+            "dms-btt-h1", "dms-btt-h1-pool", "fever-fl-ll-ka") + tuple(SENS)
 
 
 def ip2int(s):
@@ -188,7 +188,7 @@ def build_defense(name, model_dir, domain, model_path=None, switch=None):
     pg = cfg.get("portguard", {})
     if name in ("ensguard", "ensguard-v4lite", "ensguard-v5", "ensguard-v5-noml", "ensguard-v6", "fever", "fever-fl",
                 "fever-fl-bag", "fever-fl-ll", "fever-fl-ll-pg", "fever-fl-ll-noing", "fever-ll-local", "fever-ll-novol",
-                "fever-noml") or name in SENS:
+                "fever-noml", "fever-fl-ll-ka") or name in SENS:
         # Selected in the simulator (loftbench.evictblock, results/evictblock/selected.json):
         # PortGuard's knobs but mode "full", so detection and blocking run while it enforces.
         # ensguard-v4lite (docs/v4lite_plan.md, results/v4lite): CatBoost only and the floored
@@ -201,6 +201,7 @@ def build_defense(name, model_dir, domain, model_path=None, switch=None):
                  "fever-fl-ll": "ens_config_fl_ll.json", "fever-fl-ll-pg": "ens_config_fl_ll.json",
                  "fever-fl-ll-noing": "ens_config_fl_ll.json", "fever-ll-local": "ens_config_ll_local.json",
                  "fever-ll-novol": "ens_config_fl_ll.json", "fever-noml": "ens_config_fl_ll.json",
+                 "fever-fl-ll-ka": "ens_config_fl_ll.json",
                  **{n: "ens_config_fl_ll.json" for n in SENS}}[name]
         # fever-fl*: detectors trained on testbed rows (docs/testbed_training_plan.md): one-shot
         # CatBoost, Flower XGBoost bagging, lossless federated XGBoost; fever-fl-ll-pg: the last
@@ -209,6 +210,8 @@ def build_defense(name, model_dir, domain, model_path=None, switch=None):
         # The preregistered ablations of fever-fl-ll (docs/final_campaign_prereg.md, section 3):
         # fever-ll-local, its detector's settings trained on C3's rows only (loftbench.tbfl_local);
         # fever-ll-novol, the volume rule off; fever-noml, no detector (the volume rule only).
+        # fever-fl-ll-ka (docs/keepalive_prereg.md): fever-fl-ll whose blocks need the keep-alive
+        # condition (loftbench.defenses.KeepAliveBlock).
         ec = json.load(open(os.path.join(model_dir, cfile)))
         b = ec["block"]
         rho = ec["rho"][domain]
@@ -222,7 +225,7 @@ def build_defense(name, model_dir, domain, model_path=None, switch=None):
             elif vol_x is not None:
                 vol_x = vol_x / 1.5 * val
         model = None if name in ("ensguard-v5-noml", "fever-noml") else EnsembleJSON(model_dir, ec)
-        eb = EvictBlock(model, ec["tau"][domain], name="evictblock",
+        eb = (KeepAliveBlock if name == "fever-fl-ll-ka" else EvictBlock)(model, ec["tau"][domain], name="evictblock",
                         rho=rho, window_s=b["window_s"], n_min=b["n_min"],
                         f_min=b["k"], block_s=b["block_s"], exempt=(OTHER_PORT,),
                         m0=b.get("m0", 1.0), frac_min=b.get("frac_min", 0.0),
@@ -230,7 +233,7 @@ def build_defense(name, model_dir, domain, model_path=None, switch=None):
                         vol_x=vol_x,
                         permanent=bool(b.get("permanent", False)))
         if name in ("fever", "fever-fl", "fever-fl-bag", "fever-fl-ll", "fever-fl-ll-noing", "fever-ll-local",
-                    "fever-ll-novol", "fever-noml") or name in SENS:
+                    "fever-ll-novol", "fever-noml", "fever-fl-ll-ka") or name in SENS:
             # FEVER without PortGuard: in the v6 testbed runs the table reached 90 % (where PortGuard
             # acts) only in the poll where the volume rule blocked the attackers, so it was dropped.
             return eb
@@ -289,7 +292,7 @@ class Switch:
             self.eb = self.defense
         else:
             self.eb = self.pg.inner if self.pg is not None and isinstance(self.pg.inner, EvictBlock) else None
-        self._blocks_logged = 0
+        self._blocks_logged = self._crowd_logged = 0
         # Churn quarantine: a quarantined host's entries go with one delete matching its MAC,
         # and a drop rule keeps its new flows from the controller (as PortGuard's quota).
         self.feq = self.defense if isinstance(self.defense, QuarantineFairEvict) else None
@@ -793,10 +796,17 @@ class LoftController(app_manager.RyuApp):
                 self._drop_rule(S, mac, now, refresh=True)
         if S.eb is not None:
             # Hosts blocked by the evict-block layer: log new blocks, keep their drop rules.
+            ka = getattr(S.eb, "ka", None)          # fever-fl-ll-ka: K_h at the block, in "dst"
             for tb, q in S.eb.blocks[S._blocks_logged:]:
                 for mac in self._macs_on(S, q):
-                    self.fw.writerow([round(t, 3), "host_block", mac, "", "", "", "", S.name])
+                    self.fw.writerow([round(t, 3), "host_block", mac, "" if ka is None else int(ka[q]),
+                                      "", "", "", S.name])
             S._blocks_logged = len(S.eb.blocks)
+            # fever-fl-ll-ka: hosts a block rule selected but the keep-alive condition stopped.
+            for tc, q, kh, rule in getattr(S.eb, "crowd_events", [])[S._crowd_logged:]:
+                for mac in self._macs_on(S, q):
+                    self.fw.writerow([round(t, 3), "crowd_host", mac, kh, rule, "", "", S.name])
+            S._crowd_logged = len(getattr(S.eb, "crowd_events", []))
             if S.drop_rules:
                 now = time.time()
                 for q in np.flatnonzero(S.eb.blocked_until > t):

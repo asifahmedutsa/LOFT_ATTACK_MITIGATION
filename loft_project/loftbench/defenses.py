@@ -498,11 +498,13 @@ class EvictBlock(Defense):
         new_block = (ev_w >= self.n_min) & (share >= self.f_min) & (self.blocked_until <= t)
         if self.frac_min > 0:
             new_block &= ev_w / np.maximum(held_w, 1.0) >= self.frac_min
+        ev_block = new_block.copy()
         if self.vol_x is not None and n / cap >= self.vol_rho:
             hh = held[held > 0]
             med_h = float(np.median(hh)) if len(hh) else 0.0
             new_block |= (held > self.vol_x) & (held >= self.vol_k * max(med_h, 1.0)) & (self.blocked_until <= t)
         new_block[self.exempt] = False
+        new_block = self._allow_block(t, new_block, ev_block)
         for q in np.flatnonzero(new_block):
             self.n_blocks[q] += 1
             self.blocked_until[q] = np.inf if self.permanent else \
@@ -511,8 +513,92 @@ class EvictBlock(Defense):
         gone = flag | (self.blocked_until[p] > t)
         return fids[gone], None
 
+    def _allow_block(self, t, new_block, ev_block):
+        """Hosts that may be blocked at this poll, of those a block rule selected."""
+        return new_block
+
+
+class KeepAliveBlock(EvictBlock):
+    """FEVER-K (docs/keepalive_prereg.md, section 4): EvictBlock, but either block rule may block
+    host h only if K_h >= KA_MIN and K_h >= KA_K x max(median host's K, KA_M0), where K_h is the
+    number of h's flows refreshed (a packet KA_GAP[0] to KA_GAP[1] s after the flow's previous
+    packet) at least KA_REFRESHES times in the last KA_WINDOW s, with at most KA_PKTS packets per
+    refresh on average. A flow is its controller id (5-tuple on this switch), so it keeps its
+    history across evictions. A packet is seen as an entry installed since the last poll (the
+    Packet-In, at its install time; the switch counts that packet) or a rise of the entry's
+    counter (at the poll). A host a rule selects but the condition stops is in crowd mode for
+    CROWD_S s, renewed while a rule keeps selecting it: at each poll its entries whose counters
+    did not change for 2 polls are deleted, and these deletions are not evictions (e_h)."""
+    KA_GAP = (2.0, 10.0)
+    KA_WINDOW = 30.0
+    KA_REFRESHES = 2
+    KA_PKTS = 4
+    KA_MIN = 100
+    KA_K = 3.0
+    KA_M0 = 10.0
+    CROWD_S = 30.0
+    CROWD_IDLE = 1.9          # 2 polls without a counter change (1 s polls)
+
+    def reset(self, ctx):
+        super().reset(ctx)
+        nf = len(self.port)
+        self.ka_pk = np.full(nf, -1, np.int64)
+        self.ka_it = np.full(nf, np.nan)
+        self.ka_last = np.full(nf, -np.inf)       # time of the flow's last packet seen
+        self.ka_ev = []                           # (t, fids, packets, refresh) per poll
+        self.ka = np.zeros(len(self.blocked_until), int)
+        self.crowd_until = np.full(len(self.blocked_until), -np.inf)
+        self.crowd_events = []                    # (t, port, K_h, rule)
+
+    def _keepalive(self, t, fids, pk, it):
+        new = ~(self.ka_it[fids] == it)
+        d = np.where(new, pk, pk - self.ka_pk[fids])
+        hit = new | (d > 0)
+        tt = np.where(new, it, t)[hit]
+        f = fids[hit]
+        n_p = np.maximum(d[hit], 1)
+        gap = tt - self.ka_last[f]
+        ref = (gap >= self.KA_GAP[0]) & (gap < self.KA_GAP[1])
+        self.ka_last[f] = np.maximum(self.ka_last[f], tt)
+        self.ka_pk[fids], self.ka_it[fids] = pk, it
+        self.ka_ev.append((t, f, n_p, ref))
+        self.ka_ev = [e for e in self.ka_ev if e[0] > t - self.KA_WINDOW]
+        ef = np.concatenate([e[1] for e in self.ka_ev])
+        if not len(ef):
+            self.ka[:] = 0
+            return
+        u, inv = np.unique(ef, return_inverse=True)
+        nr = np.bincount(inv, np.concatenate([e[3] for e in self.ka_ev]).astype(float))
+        npk = np.bincount(inv, np.concatenate([e[2] for e in self.ka_ev]).astype(float))
+        alive = u[(nr >= self.KA_REFRESHES) & (npk <= self.KA_PKTS * nr)]
+        self.ka = np.bincount(self.port[alive], minlength=len(self.blocked_until))
+
+    def _allow_block(self, t, new_block, ev_block):
+        hosts = self.seen.copy()
+        hosts[self.exempt] = False
+        med = float(np.median(self.ka[hosts])) if hosts.any() else 0.0
+        ok = (self.ka >= self.KA_MIN) & (self.ka >= self.KA_K * max(med, self.KA_M0))
+        for q in np.flatnonzero(new_block & ~ok):
+            self.crowd_until[q] = t + self.CROWD_S
+            self.crowd_events.append((t, int(q), int(self.ka[q]), "eviction" if ev_block[q] else "volume"))
+        return new_block & ok
+
+    def on_poll(self, t, obs):
+        fids = obs["fids"]
+        if len(fids):
+            self._keepalive(t, fids, np.asarray(obs["pkts"]), np.asarray(obs["install_t"], float))
+        dels, dems = super().on_poll(t, obs)
+        crowd = self.crowd_until > t
+        if crowd.any() and len(fids):
+            m = crowd[self.port[fids]] & (t - self.ka_last[fids] >= self.CROWD_IDLE)
+            m &= self.blocked_until[self.port[fids]] <= t
+            if m.any():
+                dels = fids[m] if dels is None else np.union1d(np.asarray(dels), fids[m])
+        return dels, dems
+
 
 class FloodGuard(Defense):
+
     """Per-port new-flow rate cap against high-rate floods (wraps another defense).
 
     Every ingress port's rate of new-flow requests (table misses that reach the controller)
