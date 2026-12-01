@@ -125,7 +125,7 @@ def gap_variant(g):
 def attack_variant(key):
     """A1-A7, X<gap> for the fast-refresh sweep (for example X0.25, X1, X9), E9P: E9's best
     response to six of seven defenses (t2-3_p1-3_benign_pool_M1700 in loftbench.e9_adaptive), or
-    EVX (volume-evading) or DIL (dilution)."""
+    EVX (volume-evading), DIL (dilution) or NF and NFX (new flows only)."""
     if key in VARIANTS:
         return VARIANTS[key]
     if key == "E9P":
@@ -140,6 +140,13 @@ def attack_variant(key):
         # Dilution (docs/keepalive_prereg.md): A2, plus at every burst three one-shot flows (one
         # packet, never refreshed) for each new refreshed flow.
         return AttackVariant("DIL-dilution-x3", 100, (5.5, 9.0), src_mode="host", oneshot_per_new=3)
+    if key in ("NF", "NFX"):
+        # New-flow attackers (docs/adaptive_prereg.md): each of the two attackers opens r new one-packet
+        # flows per second, evenly spaced, and never sends on a flow again; NF r = 100 (about 1,000
+        # entries each at the 10 s idle timeout, above X), NFX r = 63 (about 630, the hold of EVX).
+        r = 100 if key == "NF" else 63
+        return AttackVariant(f"{key}-newflow-r{r}", r, (1.0, 1.0), max_flows=10**9, src_mode="host",
+                             burst_pps=float(r), refresh=False)
     if key.startswith("X"):
         return gap_variant(float(key[1:]))
     # rDefender's attacks (loftbench.e2_repro.ATTACKS, repeated here so the testbed driver need

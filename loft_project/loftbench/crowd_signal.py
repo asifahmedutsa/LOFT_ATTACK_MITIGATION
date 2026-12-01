@@ -289,5 +289,53 @@ def main():
     print("\n".join(L))
 
 
+AD_OUT = "results/adaptive_gate"
+AD_SEEDS = (4399, 4400, 4401, 4402)
+
+
+def held(tr, port):
+    """Per second t = 0..DUR: the host's flows with a packet in (t - IDLE, t], about its entries
+    under no defense."""
+    sel = tr.flow_port[tr.pkt_fid] == port
+    h = np.zeros(DUR + 2)
+    for t in np.unique(np.c_[tr.pkt_fid[sel], np.ceil(tr.pkt_t[sel])], axis=0)[:, 1]:
+        if t <= DUR:
+            h[int(t)] += 1
+            h[min(int(t) + int(IDLE), DUR + 1)] -= 1
+    return np.cumsum(h)[:DUR + 1]
+
+
+def main_adaptive():
+    """Gate G0a of docs/adaptive_prereg.md: every NF and NFX attacker's K_h is 0 at every second."""
+    os.makedirs(AD_OUT, exist_ok=True)
+    L = ["# Gate G0a of the new-flow attacker study (offline)", "",
+         "docs/adaptive_prereg.md, section 3. Schedules as sent on the testbed (T1B, benign scale 0.5), "
+         "seeds 4399 (G0b's run) and 4400-4402. K_h as in docs/keepalive_prereg.md. Flows held: flows "
+         "with a packet in the last 10 s, about the entries held without a defense (not tested).", "",
+         "| Attack | Seed | Attacker port | K_h largest | Flows held, mean 70-300 s | Flows held, largest | "
+         "Packets per second | Result |", "|---|---|---|---|---|---|---|---|"]
+    ok = True
+    for seed in AD_SEEDS:
+        for v in ("NF", "NFX"):
+            tr = schedule(v, seed)
+            for port in sorted(set(tr.flow_port[tr.flow_owner >= 0].tolist())):
+                k = keepalive_count(tr, port)
+                h = held(tr, port)
+                sel = tr.flow_port[tr.pkt_fid] == port
+                pps = sel.sum() / (DUR - ATTACK_START)
+                ok &= bool(k.max() == 0)
+                L.append(f"| {v} | {seed} | {port} | {k.max()} | {h[70:].mean():.0f} | {h.max():.0f} | "
+                         f"{pps:.1f} | {'pass' if k.max() == 0 else 'fail'} |")
+            print(seed, v, flush=True)
+    L += ["", f"G0a: {'pass' if ok else 'fail'}"]
+    open(f"{AD_OUT}/report.md", "w").write("\n".join(L) + "\n")
+    print("\n".join(L))
+
+
 if __name__ == "__main__":
-    main_keepalive() if "--keepalive" in sys.argv[1:] else main()
+    if "--keepalive" in sys.argv[1:]:
+        main_keepalive()
+    elif "--adaptive" in sys.argv[1:]:
+        main_adaptive()
+    else:
+        main()
