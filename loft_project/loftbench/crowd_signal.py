@@ -63,14 +63,17 @@ KA_ATTACKS = ATTACKS + ["DIL"]
 NAME = {"DIL": "DIL", "A2": "G2", "A5": "Spoof", "A7": "Pulse", "A4": "Mimic", "E9P": "Aware", "A6": "Slow", "EVX": "EVX"}
 
 
-def schedule(variant, seed, crowd=None, one_host=False):
+def schedule(variant, seed, crowd=None, one_host=False, n_att=None):
     prof, didx = profile_of("T1B")
     if hasattr(prof, "loop"):
         prof = dataclasses.replace(prof, loop=True)
     prof = dataclasses.replace(prof, rate_pps=0.5 * prof.rate_pps)
     if crowd:
         prof = dataclasses.replace(prof, flash_mult=float(crowd))
-    tr = build_traffic(prof, didx, attack_variant(variant) if variant else None, seed, 300.0, 50.0)
+    v = attack_variant(variant) if variant else None
+    if v is not None and n_att is not None:
+        v = dataclasses.replace(v, n_attackers=n_att)
+    tr = build_traffic(prof, didx, v, seed, 300.0, 50.0)
     tr = assign_ports(tr, "dedicated")
     if one_host:
         tr.flow_port[tr.flow_kind == KIND_CODE["flash"]] = CROWD_HOST
@@ -291,6 +294,8 @@ def main():
 
 AD_OUT = "results/adaptive_gate"
 AD_SEEDS = (4399, 4400, 4401, 4402)
+AD1_OUT = "results/adaptive1_gate"
+AD1_SEEDS = (4409, 4410, 4411, 4412)
 
 
 def held(tr, port):
@@ -305,19 +310,22 @@ def held(tr, port):
     return np.cumsum(h)[:DUR + 1]
 
 
-def main_adaptive():
-    """Gate G0a of docs/adaptive_prereg.md: every NF and NFX attacker's K_h is 0 at every second."""
-    os.makedirs(AD_OUT, exist_ok=True)
-    L = ["# Gate G0a of the new-flow attacker study (offline)", "",
-         "docs/adaptive_prereg.md, section 3. Schedules as sent on the testbed (T1B, benign scale 0.5), "
-         "seeds 4399 (G0b's run) and 4400-4402. K_h as in docs/keepalive_prereg.md. Flows held: flows "
+def main_adaptive(one=False):
+    """Gate G0a of docs/adaptive_prereg.md (two attackers) or, with one=True, of
+    docs/adaptive1_prereg.md (one attacker): every NF and NFX attacker's K_h is 0 at every second."""
+    out, seeds, n_att = (AD1_OUT, AD1_SEEDS, 1) if one else (AD_OUT, AD_SEEDS, None)
+    os.makedirs(out, exist_ok=True)
+    L = [f"# Gate G0a of the new-flow attacker study{', one attacker' if one else ''} (offline)", "",
+         f"docs/adaptive{'1' if one else ''}_prereg.md, section 3. Schedules as sent on the testbed (T1B, "
+         f"benign scale 0.5), seeds {seeds[0]} (G0b's run) and {seeds[1]}-{seeds[-1]}"
+         f"{', one attacker' if one else ''}. K_h as in docs/keepalive_prereg.md. Flows held: flows "
          "with a packet in the last 10 s, about the entries held without a defense (not tested).", "",
          "| Attack | Seed | Attacker port | K_h largest | Flows held, mean 70-300 s | Flows held, largest | "
          "Packets per second | Result |", "|---|---|---|---|---|---|---|---|"]
     ok = True
-    for seed in AD_SEEDS:
+    for seed in seeds:
         for v in ("NF", "NFX"):
-            tr = schedule(v, seed)
+            tr = schedule(v, seed, n_att=n_att)
             for port in sorted(set(tr.flow_port[tr.flow_owner >= 0].tolist())):
                 k = keepalive_count(tr, port)
                 h = held(tr, port)
@@ -328,7 +336,7 @@ def main_adaptive():
                          f"{pps:.1f} | {'pass' if k.max() == 0 else 'fail'} |")
             print(seed, v, flush=True)
     L += ["", f"G0a: {'pass' if ok else 'fail'}"]
-    open(f"{AD_OUT}/report.md", "w").write("\n".join(L) + "\n")
+    open(f"{out}/report.md", "w").write("\n".join(L) + "\n")
     print("\n".join(L))
 
 
@@ -337,5 +345,7 @@ if __name__ == "__main__":
         main_keepalive()
     elif "--adaptive" in sys.argv[1:]:
         main_adaptive()
+    elif "--adaptive1" in sys.argv[1:]:
+        main_adaptive(one=True)
     else:
         main()
