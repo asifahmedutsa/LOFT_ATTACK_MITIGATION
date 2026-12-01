@@ -83,9 +83,10 @@ FINDINGS = [
      "condition is not blocked; its idle entries are deleted instead. With one host sending a crowd, FEVER "
      "blocked it in four of six runs and FEVER-K in none, and FEVER-K harmed at most 0.99 % of benign flows "
      "instead of 9.4 % to 20.7 %, though it deleted up to 770 benign entries per minute. FEVER-K stopped "
-     "seven of the eight attacks as well as FEVER did, including one that hides among one-shot flows. Under "
+     "seven of the eight attacks as well as FEVER did. Under "
      "EVX the attackers kept 20.7 % of the table instead of 14.1 %, because they were caught in one of three "
-     "runs instead of two. Adaptive attackers were not tested."),
+     "runs instead of two. FEVER-K never blocked an attacker that opened new flows; it kept 5.9 % to "
+     "7.5 % of the table, against 0.3 % under FEVER."),
     ("FEVER still works with more attackers",
      "We repeated G2 and EVX with four and eight attackers instead of two. FEVER blocked every G2 attacker "
      "and kept the attackers' share below that of FTMaster and DMS-BTT in every paired run. EVX attackers "
@@ -120,8 +121,8 @@ story = [
       "one shared detector without sharing their traffic, and each controller uses it to evict attack "
       "entries and to block attacking hosts at their access port. We compared FEVER with six published "
       "defenses (FTMaster, FTOP, FTODefender, FloRa, DMS-BTT and rDefender) on a Mininet testbed with real "
-      "traffic and seven attacks, in 532 runs whose tests were fixed in advance. We then ran four more "
-      "studies: benign flash crowds, a keep-alive condition on blocks, four or eight attackers instead of two, and FEVER with its settings "
+      "traffic and seven attacks, in 532 runs whose tests were fixed in advance. We then ran five more "
+      "studies: benign flash crowds, a keep-alive condition on blocks, an attacker that opens new flows, four or eight attackers instead of two, and FEVER with its settings "
       "changed. The findings are below."),
 ]
 for i, (head, text) in enumerate(FINDINGS, 1):

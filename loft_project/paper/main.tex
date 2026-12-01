@@ -106,8 +106,9 @@ contributions of this paper are as follows:
   hypotheses, measures and tests were fixed before the 532 runs (Sections~\ref{sec:setup}
   and~\ref{sec:results}).
 \item An analysis of the cases in which federated training improves the defense, including two attacks
-  that FEVER does not stop, and five further studies: benign flash crowds, a block condition on
-  kept-alive flows that stops FEVER from blocking a single-host crowd, up to eight colluding attackers,
+  that FEVER does not stop, and six further studies: benign flash crowds, a block condition on
+  kept-alive flows that stops FEVER from blocking a single-host crowd, an attacker that opens new flows
+  instead of refreshing them, up to eight colluding attackers,
   the sensitivity to FEVER's settings, and secure aggregation of the exchanged histograms.
 \end{itemize}
 
@@ -491,7 +492,13 @@ the crowd host in four and FEVER-K in none, and FEVER-K's harm stayed within 1.0
 deleted per minute. Under G2, Spoof, Pulse, Mimic, Aware, Slow and an attack that adds three one-shot flows
 per refreshed flow, FEVER-K held the table as FEVER did (within 2 points). Under EVX its occupancy was
 20.7\,\% against 14.1\,\%: a rule caught both attackers in one of three runs, against two of three for
-FEVER, and the condition never stopped a selected attacker. With four and eight attackers, FEVER
+FEVER, and the condition never stopped a selected attacker. In a fourth preregistered study, one
+attacker opened 100 or 63 new flows per second, each sent once, against tables of 2,000 entries. FEVER
+blocked it in all six runs, 15\,s to 20\,s after the attack began. FEVER-K blocked it in none, since
+none of its flows were refreshed; deleting its idle entries held it to 5.9\,\% and 7.5\,\% of the
+table, against 17.4\,\% and 11.3\,\% without a defense and 0.3\,\% under FEVER, with harm at most
+0.03\,\%. With two such attackers Open vSwitch dropped 21\,\% of the controller messages, and that
+study was stopped before its runs. With four and eight attackers, FEVER
 blocked every G2 attacker and kept a lower occupancy than FTMaster and DMS-BTT in all paired runs; under
 EVX, four or more attackers push the table past $\rho$, and the eviction rule blocked 32 of 36. With
 eight attackers its harm was 0.9\,\% under G2 and 2.0\,\% under EVX, against 16.3\,\% and 12.1\,\%
@@ -534,8 +541,9 @@ The testbed is small, with one machine, three switches, at most eight attackers 
 baselines are reimplementations, and some details, such as FTODefender's blocking rule and DMS-BTT's
 thresholds, follow our reading of their papers. A crowd sent by a single host looks to FEVER like an
 attacker, and a per-host rule cannot tell them apart by volume alone. The keep-alive condition stopped
-these blocks, but it was tested with three seeds, and an attacker that opens new flows instead of
-refreshing old ones was not tested. Finally, no method defends against
+these blocks, but it was tested with three seeds, and it never blocks an attacker that opens new flows instead of
+refreshing old ones; deleting idle entries left such an attacker about a third of the share it held
+without a defense, where FEVER blocked it. Finally, no method defends against
 Slow, whose spoofed sources spread its entries over many addresses, and EVX shows that two attackers who
 know the volume limit can evade it; with four or more, the eviction rule blocked most of them.
 
@@ -546,7 +554,7 @@ FEVER trains a flow-entry detector across SDN controllers without moving their r
 scores to drive eviction and ingress blocking. On a testbed with real traffic, seven attacks and six reimplemented
 defenses, it harmed fewer benign flows and kept more new connections working than every baseline, and
 federated training let a controller detect an attack it had never recorded. Detecting slow attacks with
-spoofed sources, testing the keep-alive condition against attackers that adapt to it, and setting a threshold that
+spoofed sources, a block condition that also stops attackers that open new flows, and setting a threshold that
 transfers to a new network are left for future work.
 
 \bibliographystyle{IEEEtran}

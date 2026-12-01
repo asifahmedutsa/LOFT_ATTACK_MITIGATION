@@ -307,6 +307,15 @@ story = [
       "attacks FEVER-K held the table as FEVER did. Under EVX the attackers held 20.7 % of the table against "
       "14.1 %, because a rule caught them in one of three runs instead of two; the condition itself never "
       "stopped a selected attacker."),
+    P("A further study tested FEVER-K against one attacker that opens new flows instead of refreshing them: "
+      "100 (NF) or 63 (NFX) new flows per second, each sent once, in tables of 2,000 entries, three seeds. "
+      "FEVER blocked the attacker in all six runs, 15 s to 20 s after the attack began, through the eviction "
+      "rule. FEVER-K blocked it in none, since none of its flows were refreshed; deleting its idle entries "
+      "held its occupancy at 5.86 % (NF) and 7.47 % (NFX), against 17.41 % and 11.30 % without a defense and "
+      "0.33 % and 0.32 % under FEVER. FEVER-K's harm was at most 0.03 %. Two of the three preregistered "
+      "tests passed (occupancy at most half of no defense's under NF, harm within 1.0 point of FEVER's); "
+      "under NFX FEVER-K was not within 2 points of FEVER. An earlier version with two attackers was stopped "
+      "at its load check, when Open vSwitch dropped 21.1 % of the controller messages."),
     table(t6_s, [30 * mm] + [(W - 30 * mm) / 4] * 4,
           "Table 4. Benign flash crowds on T1B, crowd spread over the hosts or from one host (mean over three "
           "seeds; blocks are totals)."),
@@ -343,7 +352,9 @@ story = [
         "Blocking the attacker at its access port was the most useful part of FEVER.",
         "When a flash crowd was spread over the normal hosts, no method blocked one. When one host sent the "
         "whole crowd, FEVER blocked it in 11 of 13 runs; no other method did. A keep-alive condition on "
-        "blocks (FEVER-K) stopped these blocks in six runs and kept the attacks out as before, except EVX.",
+        "blocks (FEVER-K) stopped these blocks in six runs and kept the attacks out as before, except EVX. "
+        "FEVER-K did not block an attacker that opens new flows; it held it to about a third of its share "
+        "without a defense.",
         "FEVER still worked with four and eight attackers.",
         "Changing FEVER's settings one at a time changed little, except a later start of eviction (ρ 0.8) "
         "under Mimic. No setting stopped FEVER from blocking a host that sent a whole flash crowd.",
