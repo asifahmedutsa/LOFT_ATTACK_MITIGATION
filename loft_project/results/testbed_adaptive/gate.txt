@@ -1,0 +1,3 @@
+G0b run adsel_T1B_NF_none_s4399: controller messages dropped 21.1 % (rule: <= 10), s11 largest poll 2789
+entries (rule: >= 2,450, rho of 3,500), attackers' largest entries on s11 after 70 s: h5 996, h6 1516 (rule: >= 900)
+G0b: fail
