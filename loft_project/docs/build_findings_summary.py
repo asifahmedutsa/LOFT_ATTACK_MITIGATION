@@ -1,7 +1,7 @@
 """Builds docs/fever_findings_summary.pdf: the findings of the testbed experiments in plain words, a
 few sentences each. Numbers from results/testbed_prereg_final (report.md, tests.csv, paper/*.tex),
-results/tbfl, results/testbed_flash2, results/testbed_crowdseeds, results/testbed_scale and
-results/testbed_sens.
+results/tbfl, results/testbed_flash2, results/testbed_crowdseeds, results/testbed_keepalive,
+results/testbed_scale and results/testbed_sens.
 
     ~/.venvs/loft/bin/python docs/build_findings_summary.py
 """
@@ -76,6 +76,16 @@ FINDINGS = [
      "the crowd, FEVER blocked it in nine, mostly during the first crowd, so that host was cut off for most "
      "of the run and FEVER's harm was 20.8 %, against 0.06 % without a defense. No other defense blocked a host, "
      "although FTOP and DMS-BTT deleted about 140 to 250 benign entries per minute."),
+    ("Blocking only hosts that keep many flows alive avoids that mistake",
+     "An attacker keeps many flows alive; a crowd's flows send and stop. In FEVER-K, a host may be blocked "
+     "only if at least 100 of its flows were "
+     "kept alive in the last 30 s, and three times as many as a typical host. A host stopped by this "
+     "condition is not blocked; its idle entries are deleted instead. With one host sending a crowd, FEVER "
+     "blocked it in four of six runs and FEVER-K in none, and FEVER-K harmed at most 0.99 % of benign flows "
+     "instead of 9.4 % to 20.7 %, though it deleted up to 770 benign entries per minute. FEVER-K stopped "
+     "seven of the eight attacks as well as FEVER did, including one that hides among one-shot flows. Under "
+     "EVX the attackers kept 20.7 % of the table instead of 14.1 %, because they were caught in one of three "
+     "runs instead of two. Adaptive attackers were not tested."),
     ("FEVER still works with more attackers",
      "We repeated G2 and EVX with four and eight attackers instead of two. FEVER blocked every G2 attacker "
      "and kept the attackers' share below that of FTMaster and DMS-BTT in every paired run. EVX attackers "
@@ -110,8 +120,8 @@ story = [
       "one shared detector without sharing their traffic, and each controller uses it to evict attack "
       "entries and to block attacking hosts at their access port. We compared FEVER with six published "
       "defenses (FTMaster, FTOP, FTODefender, FloRa, DMS-BTT and rDefender) on a Mininet testbed with real "
-      "traffic and seven attacks, in 532 runs whose tests were fixed in advance. We then ran three more "
-      "studies: benign flash crowds, four or eight attackers instead of two, and FEVER with its settings "
+      "traffic and seven attacks, in 532 runs whose tests were fixed in advance. We then ran four more "
+      "studies: benign flash crowds, a keep-alive condition on blocks, four or eight attackers instead of two, and FEVER with its settings "
       "changed. The findings are below."),
 ]
 for i, (head, text) in enumerate(FINDINGS, 1):

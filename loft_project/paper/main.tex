@@ -106,8 +106,9 @@ contributions of this paper are as follows:
   hypotheses, measures and tests were fixed before the 532 runs (Sections~\ref{sec:setup}
   and~\ref{sec:results}).
 \item An analysis of the cases in which federated training improves the defense, including two attacks
-  that FEVER does not stop, and four further studies: benign flash crowds, up to eight colluding
-  attackers, the sensitivity to FEVER's settings, and secure aggregation of the exchanged histograms.
+  that FEVER does not stop, and five further studies: benign flash crowds, a block condition on
+  kept-alive flows that stops FEVER from blocking a single-host crowd, up to eight colluding attackers,
+  the sensitivity to FEVER's settings, and secure aggregation of the exchanged histograms.
 \end{itemize}
 
 The rest of the paper is organised as follows. Section~\ref{sec:background} describes flow tables, the
@@ -479,7 +480,18 @@ entries so that the bursts filled the core table. With the crowd spread over the
 method blocked a benign host and FEVER harmed 0.02\,\% of benign flows. With the whole crowd sent by one
 host, FEVER blocked that host in 11 of 13 runs (95\,\% interval 55\,\% to 98\,\%), and since most blocks
 came in the first crowd, its harm reached 20.8\,\% against 0.06\,\% without a defense in the ten runs of
-a second preregistered study. No other method blocked a host. With four and eight attackers, FEVER
+a second preregistered study. No other method blocked a host. In a third preregistered study we added a
+keep-alive condition (FEVER-K): either rule may block a host only if at least 100 of its flows were each
+refreshed at least twice in the last 30\,s, 2\,s to 10\,s after their previous packet and with at most
+four packets per refresh, and if this count is at least three times the median host's. A host that a rule
+selects but the condition stops is not blocked; for 30\,s its entries that stayed idle for two polls are
+deleted. In the six one-host crowd runs of this study, with a synthetic and a replayed crowd, FEVER blocked
+the crowd host in four and FEVER-K in none, and FEVER-K's harm stayed within 1.0 point of no defense
+(at most 0.99\,\%, against 9.4\,\% and 20.7\,\% for FEVER), at the cost of up to 770 benign entries
+deleted per minute. Under G2, Spoof, Pulse, Mimic, Aware, Slow and an attack that adds three one-shot flows
+per refreshed flow, FEVER-K held the table as FEVER did (within 2 points). Under EVX its occupancy was
+20.7\,\% against 14.1\,\%: a rule caught both attackers in one of three runs, against two of three for
+FEVER, and the condition never stopped a selected attacker. With four and eight attackers, FEVER
 blocked every G2 attacker and kept a lower occupancy than FTMaster and DMS-BTT in all paired runs; under
 EVX, four or more attackers push the table past $\rho$, and the eviction rule blocked 32 of 36. With
 eight attackers its harm was 0.9\,\% under G2 and 2.0\,\% under EVX, against 16.3\,\% and 12.1\,\%
@@ -521,7 +533,9 @@ recognises, and under Aware, which no controller had seen.
 The testbed is small, with one machine, three switches, at most eight attackers and runs of 300\,s. The
 baselines are reimplementations, and some details, such as FTODefender's blocking rule and DMS-BTT's
 thresholds, follow our reading of their papers. A crowd sent by a single host looks to FEVER like an
-attacker, and a per-host rule cannot tell them apart by volume alone. Finally, no method defends against
+attacker, and a per-host rule cannot tell them apart by volume alone. The keep-alive condition stopped
+these blocks, but it was tested with three seeds, and an attacker that opens new flows instead of
+refreshing old ones was not tested. Finally, no method defends against
 Slow, whose spoofed sources spread its entries over many addresses, and EVX shows that two attackers who
 know the volume limit can evade it; with four or more, the eviction rule blocked most of them.
 
@@ -532,7 +546,7 @@ FEVER trains a flow-entry detector across SDN controllers without moving their r
 scores to drive eviction and ingress blocking. On a testbed with real traffic, seven attacks and six reimplemented
 defenses, it harmed fewer benign flows and kept more new connections working than every baseline, and
 federated training let a controller detect an attack it had never recorded. Detecting slow attacks with
-spoofed sources, telling a flash crowd from one host apart from an attack, and setting a threshold that
+spoofed sources, testing the keep-alive condition against attackers that adapt to it, and setting a threshold that
 transfers to a new network are left for future work.
 
 \bibliographystyle{IEEEtran}

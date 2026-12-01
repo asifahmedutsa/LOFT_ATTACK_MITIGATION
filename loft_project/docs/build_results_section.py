@@ -1,7 +1,8 @@
 """Builds docs/fever_experiments_results.pdf: the paper's experimental setup and results sections, in
 plain journal form. Numbers come from results/testbed_prereg_final (tests.csv, report.md, paper/*.tex)
 and results/tbfl; figures from results/testbed_prereg_final/paper. The follow-up studies come from
-results/testbed_flash, results/testbed_scale, results/testbed_crowdseeds and results/secagg.
+results/testbed_flash, results/testbed_scale, results/testbed_crowdseeds, results/testbed_keepalive and
+results/secagg.
 
     ~/.venvs/loft/bin/python docs/build_results_section.py
 """
@@ -296,6 +297,16 @@ story = [
       "(Table 4), although FTOP and DMS-BTT deleted about 140 to 250 benign entries per minute. On ten more "
       f"seeds of the one-host crowd, FEVER blocked the crowd host in {cs_n} of 10 runs, most often in the "
       f"first crowd, and its harm was {cs_h['fever-fl-ll']:.1f} % against {cs_h['none']:.2f} % without a defense."),
+    P("In a further study we added a keep-alive condition to FEVER (FEVER-K). Either rule may block a host "
+      "only if at least 100 of its flows were each refreshed at least twice in the last 30 s (2 s to 10 s after "
+      "their previous packet, at most four packets per refresh), and at least three times the median host's "
+      "count. A host that a rule selects but the condition stops is not blocked; for 30 s its idle entries are "
+      "deleted instead. With one host sending a synthetic or a replayed crowd (three seeds each), FEVER "
+      "blocked that host in four of six runs and FEVER-K in none; FEVER-K's harm was at most 0.99 %, against "
+      "9.4 % and 20.7 % for FEVER, but it deleted up to 770 benign entries per minute. Under seven of eight "
+      "attacks FEVER-K held the table as FEVER did. Under EVX the attackers held 20.7 % of the table against "
+      "14.1 %, because a rule caught them in one of three runs instead of two; the condition itself never "
+      "stopped a selected attacker."),
     table(t6_s, [30 * mm] + [(W - 30 * mm) / 4] * 4,
           "Table 4. Benign flash crowds on T1B, crowd spread over the hosts or from one host (mean over three "
           "seeds; blocks are totals)."),
@@ -331,7 +342,8 @@ story = [
         "from 0.2 % to 61 %, and no traffic data was shared between controllers.",
         "Blocking the attacker at its access port was the most useful part of FEVER.",
         "When a flash crowd was spread over the normal hosts, no method blocked one. When one host sent the "
-        "whole crowd, FEVER blocked it in 11 of 13 runs; no other method did.",
+        "whole crowd, FEVER blocked it in 11 of 13 runs; no other method did. A keep-alive condition on "
+        "blocks (FEVER-K) stopped these blocks in six runs and kept the attacks out as before, except EVX.",
         "FEVER still worked with four and eight attackers.",
         "Changing FEVER's settings one at a time changed little, except a later start of eviction (ρ 0.8) "
         "under Mimic. No setting stopped FEVER from blocking a host that sent a whole flash crowd.",

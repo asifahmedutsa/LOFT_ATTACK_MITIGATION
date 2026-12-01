@@ -74,6 +74,7 @@ for the same reason (tables are built before that). Backup of all fin_* runs: `~
 | Crowd guard | docs/crowdguard_prereg.md (71dc82f) | results/crowd_signal (fb403b1) | gate G0 failed; study stopped, nothing built |
 | One-host crowd on ten more seeds (none, FEVER), 20 runs | docs/crowdseeds_prereg.md (abab5b1) | results/testbed_crowdseeds (9e70b34) | FEVER blocked d1h3 in 9 of 10 (11 of 13 with round 2, 95 % interval 55-98 %); harm 20.8 vs 0.06 %; the seed-4188 slower-fill reading not supported |
 | Sensitivity of FEVER's settings (rho 0.6/0.8, k 2/4, X at 1.25/2.0 times), 90 runs | docs/sensitivity_prereg.md (58eddf1) | results/testbed_sens (e5299f9) | R1 17 of 18 pass (rho 0.8 on Mimic fails: 15.0 vs 4.9 % occupancy); R2 pass; R3: every setting blocked the one-host crowd host in 3 of 3 runs |
+| Keep-alive block condition FEVER-K (fever-fl-ll-ka), 84 runs | docs/keepalive_prereg.md (1e51716; G0 1406220; code d10d479) | results/testbed_keepalive (974f5e0) | K1 pass: no benign block in 9 crowd runs (FEVER blocked the one-host crowd in 4 of 6), harm <= 0.99 % (RH margin 0.01), crowd-mode deletes up to 770/min; K2 7 of 8, EVX fails (occupancy 20.67 vs 14.05; rule caught EVX in 1 of 3 vs 2 of 3; no crowd_host event in any attack run). Adaptive attacker (new flows instead of refreshes) not tested |
 
 Headline numbers (T1B): FEVER harm 0.011 % vs 1.0-5.2 %; new-connection success 84.2 % vs 21-46 %;
 occupancy 6.8 % vs 24-36 %; Mimic/Aware 4.9/14.1 % vs 33-49 %; federated recall on attacks seen only
@@ -94,6 +95,7 @@ elsewhere 75.8 -> 90.5 %, Mimic 0.2 -> 61 %; decision 20.8 ms, CPU 62 %, memory 
   3-14 s of the check (fill phase) and Pulse 0.00 at each on period. Per the preregistration the study
   stopped; no FEVER variant was built and the thresholds must not be changed. Any new attempt needs a
   new, separate preregistration and the user's approval.
+- Keep-alive condition (FEVER-K) written up in the paper (Flash crowds paragraph, contributions, Discussion, Conclusion), results PDF Section 6.6 and summary item 6, findings summary finding 7.
 - Write-ups updated with round 2: results PDF Section 6.6 / Table 4 / summary, findings summary
   finding 6, paper (Flash crowds paragraph, Discussion, Conclusion; the wrong "traffic generator"
   sentence is gone).
