@@ -1,0 +1,38 @@
+{
+ "nosrc": {
+  "condition": "F2",
+  "features": [
+   "log_pkts",
+   "log_bytes",
+   "log_dur",
+   "mean_size",
+   "log_rate",
+   "log_pit",
+   "log_dpkts",
+   "idle_polls",
+   "active_ratio",
+   "gap_cv",
+   "gap_mean",
+   "occupancy",
+   "install_rate",
+   "table_apit"
+  ],
+  "tau_T1B": 0.8897053013311157,
+  "parity_max_abs_diff": 4.6491496097367246e-07,
+  "trees": 300
+ },
+ "ddos": {
+  "condition": "F6",
+  "features": [
+   "log_dur",
+   "log_pkts",
+   "log_bytes",
+   "log_rate",
+   "log_pit",
+   "mean_size"
+  ],
+  "tau_T1B": 0.9902286539541015,
+  "parity_max_abs_diff": 5.487716254193309e-07,
+  "trees": 300
+ }
+}

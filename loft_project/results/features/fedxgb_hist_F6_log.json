@@ -1,0 +1,33 @@
+{
+ "workers": [
+  {
+   "client": "C1",
+   "rank": 0,
+   "rows": 363447,
+   "seconds": 23.5,
+   "trees": 300,
+   "features": 6
+  },
+  {
+   "client": "C2",
+   "rank": 1,
+   "rows": 390384,
+   "seconds": 23.4,
+   "trees": 300,
+   "features": 6
+  },
+  {
+   "client": "C3",
+   "rank": 2,
+   "rows": 461811,
+   "seconds": 23.4,
+   "trees": 300,
+   "features": 6
+  }
+ ],
+ "seconds": 28.5,
+ "loopback_bytes": 974513648,
+ "idle_bytes_per_s": 24,
+ "loopback_bytes_per_tree": 3248379,
+ "histogram_bytes": 24576
+}
