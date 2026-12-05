@@ -1,0 +1,56 @@
+{
+ "masked": false,
+ "seed": 0,
+ "trees": 300,
+ "seconds": 698.1,
+ "loopback_bytes": 6571958959,
+ "idle_bytes_per_s": 0,
+ "payload_bytes": 6561005664,
+ "model_sha256": "02c104821259639c63ba303e9ebc709b8e45aa3950c9ecb335f7b4ffe8703a4b",
+ "parties": [
+  {
+   "client": "C1",
+   "rank": 0,
+   "rows": 363447,
+   "seconds": 697.7,
+   "mask_seconds": 0.0,
+   "messages": 1802,
+   "payload_sent": 1093500944,
+   "payload_received": 1093500944
+  },
+  {
+   "client": "C2",
+   "rank": 1,
+   "rows": 390384,
+   "seconds": 697.7,
+   "mask_seconds": 0.0,
+   "messages": 1802,
+   "payload_sent": 1093500944,
+   "payload_received": 1093500944
+  },
+  {
+   "client": "C3",
+   "rank": 2,
+   "rows": 461811,
+   "seconds": 697.7,
+   "mask_seconds": 0.0,
+   "messages": 1802,
+   "payload_sent": 1093500944,
+   "payload_received": 1093500944
+  },
+  {
+   "client": "aggregator",
+   "messages": 1802,
+   "payload_sent": 3280502832,
+   "trees": 300,
+   "bound_failures": [],
+   "excluded": []
+  }
+ ],
+ "exit_codes": [
+  0,
+  0,
+  0,
+  0
+ ]
+}

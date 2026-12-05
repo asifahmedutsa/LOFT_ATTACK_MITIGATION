@@ -99,7 +99,7 @@ DEFENSES = ("none", "evict", "sift", "tableguard", "dualguard", "dms-btt", "port
             "dualguard+fairevictq", "ensguard", "ensguard-v4lite", "ensguard-v5", "ensguard-v5-noml",
             "ftodefender", "ensguard-v6", "fever", "fever-fl", "fever-fl-bag", "fever-fl-ll", "fever-fl-ll-pg",
             "fever-fl-ll-noing", "fever-ll-local", "fever-ll-novol", "fever-noml", "ftmaster-pool", "ftop-pool", "ftodefender-pool", "flora-pool", "dms-btt-pool",
-            "dms-btt-h1", "dms-btt-h1-pool", "fever-fl-ll-ka", "fever-fx-nosrc", "fever-fx-ddos") + tuple(SENS)
+            "dms-btt-h1", "dms-btt-h1-pool", "fever-fl-ll-ka", "fever-fx-nosrc", "fever-fx-ddos", "fever-fl-pois") + tuple(SENS)
 
 
 def ip2int(s):
@@ -188,7 +188,7 @@ def build_defense(name, model_dir, domain, model_path=None, switch=None):
     pg = cfg.get("portguard", {})
     if name in ("ensguard", "ensguard-v4lite", "ensguard-v5", "ensguard-v5-noml", "ensguard-v6", "fever", "fever-fl",
                 "fever-fl-bag", "fever-fl-ll", "fever-fl-ll-pg", "fever-fl-ll-noing", "fever-ll-local", "fever-ll-novol",
-                "fever-noml", "fever-fl-ll-ka", "fever-fx-nosrc", "fever-fx-ddos") or name in SENS:
+                "fever-noml", "fever-fl-ll-ka", "fever-fx-nosrc", "fever-fx-ddos", "fever-fl-pois") or name in SENS:
         # Selected in the simulator (loftbench.evictblock, results/evictblock/selected.json):
         # PortGuard's knobs but mode "full", so detection and blocking run while it enforces.
         # ensguard-v4lite (docs/v4lite_plan.md, results/v4lite): CatBoost only and the floored
@@ -203,6 +203,7 @@ def build_defense(name, model_dir, domain, model_path=None, switch=None):
                  "fever-ll-novol": "ens_config_fl_ll.json", "fever-noml": "ens_config_fl_ll.json",
                  "fever-fl-ll-ka": "ens_config_fl_ll.json",
                  "fever-fx-nosrc": "ens_config_fx_nosrc.json", "fever-fx-ddos": "ens_config_fx_ddos.json",
+                 "fever-fl-pois": "ens_config_fl_pois.json",
                  **{n: "ens_config_fl_ll.json" for n in SENS}}[name]
         # fever-fl*: detectors trained on testbed rows (docs/testbed_training_plan.md): one-shot
         # CatBoost, Flower XGBoost bagging, lossless federated XGBoost; fever-fl-ll-pg: the last
@@ -214,7 +215,8 @@ def build_defense(name, model_dir, domain, model_path=None, switch=None):
         # fever-fl-ll-ka (docs/keepalive_prereg.md): fever-fl-ll whose blocks need the keep-alive
         # condition (loftbench.defenses.KeepAliveBlock). fever-fx-nosrc, fever-fx-ddos
         # (docs/features_prereg.md): fever-fl-ll with a detector trained on fewer columns
-        # (loftbench.feature_study export).
+        # (loftbench.feature_study export). fever-fl-pois (docs/poisoning_prereg.md): fever-fl-ll with the
+        # detector poisoned by C1 (P1; loftbench.poisoning export).
         ec = json.load(open(os.path.join(model_dir, cfile)))
         b = ec["block"]
         rho = ec["rho"][domain]
@@ -236,7 +238,7 @@ def build_defense(name, model_dir, domain, model_path=None, switch=None):
                         vol_x=vol_x,
                         permanent=bool(b.get("permanent", False)))
         if name in ("fever", "fever-fl", "fever-fl-bag", "fever-fl-ll", "fever-fl-ll-noing", "fever-ll-local",
-                    "fever-ll-novol", "fever-noml", "fever-fl-ll-ka", "fever-fx-nosrc", "fever-fx-ddos") or name in SENS:
+                    "fever-ll-novol", "fever-noml", "fever-fl-ll-ka", "fever-fx-nosrc", "fever-fx-ddos", "fever-fl-pois") or name in SENS:
             # FEVER without PortGuard: in the v6 testbed runs the table reached 90 % (where PortGuard
             # acts) only in the poll where the volume rule blocked the attackers, so it was dropped.
             return eb

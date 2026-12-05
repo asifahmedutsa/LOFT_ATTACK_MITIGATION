@@ -22,6 +22,13 @@ and the message number, with the sign set by the pair's order, so the masks canc
 
 SECAGG_DATA and SECAGG_OUT choose the controllers' data (default results/tbfl/fl_data) and the output
 folder (default results/secagg); SECAGG_TREES the number of trees.
+
+Poisoning study (docs/poisoning_prereg.md), unmasked only. POISON=P3 makes C1 send -10 times its gradient
+sums and 10 times its hessian sums (P1 and P2 change C1's labels through SECAGG_DATA). BOUNDS=log or
+exclude makes every controller also send its row counts per node, feature and bin, and the aggregator
+check each controller's tree messages (D1): |G| <= N, 0 <= H <= N/4, the same totals over the bins of
+every feature, and the root's N equal to the row count sent with the base score. With exclude, a
+controller that fails is left out of every later sum. Defaults (P0, off) leave the trainer unchanged.
 """
 import hashlib
 import json
@@ -47,6 +54,10 @@ CELLS = 4096                      # public grid per feature
 GRID = [(0, 24), (0, 32), (0, 16), (0, 1), (0, 24), (0, 16), (0, 24), (0, 1), (0, 1), (0, 8), (0, 8),
         (0, 12), (0, 12), (0, 1), (0, 1), (0, 8), (0, 16)]
 AUTH = b"fever-secagg"
+POISON = os.environ.get("POISON", "P0")
+BOUNDS = os.environ.get("BOUNDS", "off")          # off, log, exclude
+BAD = "C1"                                         # the malicious controller
+TOL = 1e-6                                         # relative tolerance of the checks (fixed point is 2^-40)
 
 
 # ---- fixed point and masks ----
@@ -211,8 +222,13 @@ def worker(name, rank, address, masked, q, out):
                 idx = (base_idx[r] + (pos[r] * d * B)[:, None]).ravel()
                 Gh = np.bincount(idx, np.repeat(g[r], d), minlength=A * d * B)
                 Hh = np.bincount(idx, np.repeat(h[r], d), minlength=A * d * B)
-                s = agg(np.concatenate([Gh, Hh]))
-                Gs, Hs = s[:A * d * B].reshape(A, d, B), s[A * d * B:].reshape(A, d, B)
+                if POISON == "P3" and name == BAD:
+                    Gh, Hh = -10.0 * Gh, 10.0 * Hh
+                parts = [Gh, Hh]
+                if BOUNDS != "off":
+                    parts.append(np.bincount(idx, minlength=A * d * B).astype(np.float64))
+                s = agg(np.concatenate(parts))
+                Gs, Hs = s[:A * d * B].reshape(A, d, B), s[A * d * B:2 * A * d * B].reshape(A, d, B)
                 G_t, H_t = Gs[:, 0].sum(1), Hs[:, 0].sum(1)
                 GL, HL = np.cumsum(Gs, 2)[:, :, :-1], np.cumsum(Hs, 2)[:, :, :-1]
                 GR, HR = G_t[:, None, None] - GL, H_t[:, None, None] - HL
@@ -274,19 +290,56 @@ def aggregator(listener, q):
     for c in cs:
         c.send(pubs)
     n_msg = sent = 0
+    rows, tree, out, fails = {}, 0, set(), []
     while True:
         parts = [c.recv_bytes() for c in cs]
         if not parts[0]:
             break
+        root = n_msg >= 2 and len(parts[0]) // 8 == 3 * NODE     # one active node: a tree starts
+        tree += root
+        if BOUNDS != "off" and n_msg >= 1:                       # message 0 is the bin counts
+            for k, b in zip(CLIENTS, parts):
+                bad = check(decode(np.frombuffer(b, np.uint64)), n_msg, root, rows, k)
+                if bad and k not in out:
+                    fails.append(dict(client=k, message=n_msg, tree=tree, reason=bad))
+                    if BOUNDS == "exclude":
+                        out.add(k)
         total = np.zeros(len(parts[0]) // 8, np.uint64)
-        for b in parts:
-            total = total + np.frombuffer(b, np.uint64)
+        for k, b in zip(CLIENTS, parts):
+            if k not in out:
+                total = total + np.frombuffer(b, np.uint64)
         r = total.tobytes()
         for c in cs:
             c.send_bytes(r)
         n_msg += 1
         sent += len(r) * len(cs)
-    q.put(dict(client="aggregator", messages=n_msg, payload_sent=sent))
+    q.put(dict(client="aggregator", messages=n_msg, payload_sent=sent, trees=tree, bound_failures=fails,
+               excluded=sorted(out)))
+
+
+NODE = len(GRID) * PARAMS["max_bin"]               # values per node in one of G, H, N
+
+
+def check(v, msg, root, rows, k):
+    """D1 on one controller's message: the reason it fails, or None. Message 1 is (label sum, rows);
+    later ones are a tree level's G, H and N per node, feature and bin."""
+    def close(a, b):
+        return np.abs(a - b) <= TOL * np.maximum(1.0, np.abs(b))
+    if msg == 1:
+        rows[k] = v[1]
+        return None if v[1] > 0 and -TOL <= v[0] <= v[1] * (1 + TOL) else "base score"
+    G, H, N = (x.reshape(-1, len(GRID), PARAMS["max_bin"]) for x in np.split(v, 3))
+    if (np.abs(G) > N * (1 + TOL) + TOL).any():
+        return "|G| > N"
+    if (H < -TOL).any() or (H > N / 4 * (1 + TOL) + TOL).any():
+        return "H outside [0, N/4]"
+    for S in (G, H, N):
+        t = S.sum(2)
+        if not close(t, t[:, :1]).all():
+            return "totals differ between features"
+    if root and not close(N.sum(2)[0, 0], rows[k]):
+        return "root N differs from the row count"
+    return None
 
 
 def lo_bytes():
