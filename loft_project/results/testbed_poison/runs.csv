@@ -1,0 +1,7 @@
+attack,method,seed,occ,harm,probe,first_block,attackers_blocked,benign_blocks,deleted_per_min,benign_deleted_per_min,run
+A4,fever-fl-ll,4430,4.526666666666667,0.0,100.0,78.2,2,0,329.03,0.0,pz_T1B_A4_fever-fl-ll_s4430
+A4,fever-fl-pois,4430,15.57,0.39,57.23,143.3,2,0,967.14,20.72,pz_T1B_A4_fever-fl-pois_s4430
+A4,fever-fl-ll,4431,4.913333333333333,0.01,99.81,80.0,2,0,329.61,0.58,pz_T1B_A4_fever-fl-ll_s4431
+A4,fever-fl-pois,4431,14.283333333333333,0.16,64.16,135.8,2,0,523.99,14.52,pz_T1B_A4_fever-fl-pois_s4431
+A4,fever-fl-ll,4432,4.373333333333333,0.0,97.11,75.2,2,0,308.68,0.0,pz_T1B_A4_fever-fl-ll_s4432
+A4,fever-fl-pois,4432,15.186666666666666,0.4,57.8,142.7,2,0,1041.8,21.29,pz_T1B_A4_fever-fl-pois_s4432
