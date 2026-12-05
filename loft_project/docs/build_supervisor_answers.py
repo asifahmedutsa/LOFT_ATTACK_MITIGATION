@@ -32,6 +32,11 @@ S = {
     "p": ParagraphStyle("p", fontName="LS", fontSize=11, leading=15, spaceAfter=4, alignment=4),
     "li": ParagraphStyle("li", fontName="LS", fontSize=11, leading=15, spaceAfter=2, leftIndent=14,
                          bulletIndent=4, alignment=4),
+    "wh": ParagraphStyle("wh", fontName="LS-BI", fontSize=10.5, leading=13, spaceBefore=4, spaceAfter=4,
+                         keepWithNext=1),
+    "w": ParagraphStyle("w", fontName="LS", fontSize=11, leading=15, spaceBefore=3, spaceAfter=4,
+                        alignment=4, leftIndent=8, borderPadding=(4, 4, 4, 4), borderColor=colors.grey,
+                        borderWidth=0.4),
     "cell": ParagraphStyle("cell", fontName="LS", fontSize=9.5, leading=11.5),
     "cap": ParagraphStyle("cap", fontName="LS", fontSize=10, leading=12.5, alignment=1, spaceBefore=3,
                           spaceAfter=6),
@@ -50,6 +55,11 @@ def L(t):
     return Paragraph(fix(t), S["li"], bulletText="•")
 
 
+def W(t):
+    """The theoretical reason behind an answer."""
+    return Paragraph(fix(t), S["w"])
+
+
 def table(rows, widths, cap):
     t = Table([[Paragraph(fix(c), S["cell"]) for c in r] for r in rows], colWidths=[w * mm for w in widths])
     t.setStyle(TableStyle([("LINEABOVE", (0, 0), (-1, 0), 0.8, colors.black),
@@ -61,7 +71,7 @@ def table(rows, widths, cap):
 
 
 st = [P("FEVER: Answers to the Supervisor's Questions", "title"),
-      P("One answer per question, each with the measurement behind it", "sub")]
+      P("One answer per question, the measurement behind it, and the theoretical reason", "sub")]
 
 st += [P("Q1. FL is standard for attack detection; is FEVER only FL with a different input set?", "q"),
        P("Partly yes, and we no longer claim otherwise. The new part is what we measured, not the algorithm "
@@ -80,6 +90,12 @@ st += [P("Q1. FL is standard for attack detection; is FEVER only FL with a diffe
        P("<b>Answer for the board:</b> we do not propose a new FL algorithm. We show which kind of FL "
          "transfers knowledge of a LOFT variant from the controller that saw it to the ones that did not, "
          "and how much that changes the protection of the switch.")]
+st += [P("Why, in theory", "wh"), W("In gradient boosting, every split and every leaf depends on the data only through the sums "
+         "G = sum of g<sub>i</sub> and H = sum of h<sub>i</sub> of the rows in each bin. Sums add across "
+         "controllers, G = G<super>C1</super> + G<super>C2</super> + G<super>C3</super>, so each split "
+         "minimises the loss over all controllers' rows together: the same tree as training on the pooled data. "
+         "C1's Mimic rows enter the sums at every node, so the shared model learns Mimic for C3 although C3 never "
+         "sends or receives a single Mimic row. Federation transfers knowledge only because nothing is averaged.")]
 
 st += [P("Q2. Why can existing FL-based solutions not be adopted directly for LOFT?", "q"),
        P("Three concrete reasons, each measured.", "a"),
@@ -103,6 +119,23 @@ st += [P("Q2. Why can existing FL-based solutions not be adopted directly for LO
          "network and are tested on one attack type at several strengths. On the disguised attacks Mimic and "
          "Aware, all six left the attackers 33 % to 49 % of the table, close to no defense; FEVER left "
          "4.9 % and 14.1 %.")]
+st += [P("Why, in theory", "wh"), W("<b>FedAvg.</b> Each controller's model is optimal for its own data; C3's has no Mimic rows and "
+         "treats that region as benign. The convergence bounds of FedAvg and FedProx carry an error term that "
+         "grows with how different the controllers' gradients are, and disjoint attack sets make that "
+         "difference as large as it can be. The average is biased towards benign for every attack only one "
+         "controller has seen."),
+       W("<b>Tree bagging.</b> The shared score is the mean of the controllers' scores. If one controller of "
+         "three recognises an attack, the mean is about 1/3, below the decision threshold, so the attack is "
+         "missed: Mimic recall 0.1 %."),
+       W("<b>Detection alone.</b> To hold M entries the attacker sends M / T packets per second (1,700 entries, "
+         "T = 10 s: 170 packets/s). An evicted entry costs it nothing: its next refresh, within T seconds, "
+         "installs it again. Eviction does not change the attacker's steady state; only removing the source "
+         "does. Hence FEVER blocks at the ingress port."),
+       W("<b>The other LOFT defenses.</b> A classifier is guaranteed only on data like its training data. Their "
+         "attack groups change only the burst size and gap of one attack (64-byte packets, one packet per "
+         "refresh, one source), so their tests are interpolation. Mimic and Aware move the features those "
+         "classifiers rely on (benign packet sizes, 1 to 3 packets, 256 sources) outside the training data, "
+         "and the classifiers call them benign.")]
 
 st += [P("Q3. What are the selected features?", "q"),
        P("17 features, all computed from what OpenFlow gives the controller.", "a"),
@@ -112,6 +145,10 @@ st += [P("Q3. What are the selected features?", "q"),
        L("<b>Source host (3):</b> entries the host holds, entries it installed in the last interval, share "
          "of them with few packets."),
        L("<b>Table (3):</b> occupancy, installation rate, mean packet interval over all entries.")]
+st += [P("Why, in theory", "wh"), W("An OpenFlow controller sees, per entry, only its packet count, byte count and age, and it knows "
+         "which host caused each installation. Every feature is a function of these. The entry features describe "
+         "how a flow is refreshed, the source features what one host holds, and the table features the state of "
+         "the whole switch; together they cover the three levels at which LOFT acts.")]
 
 st += [P("Q4. What impact does the feature set have on LOFT detection?", "q"),
        P("Small on mitigation, larger on unseen attacks and false alarms. We trained the same detector on "
@@ -130,6 +167,19 @@ st += [P("Q4. What impact does the feature set have on LOFT detection?", "q"),
          "instead of under 1."),
        P("So the paper will say that the feature set matters little for mitigation, and will drop the claim "
          "that the source features \"carry the signal\".")]
+st += [P("Why, in theory", "wh"), W("<b>The attack forces its own signature.</b> To hold the table cheaply, each LOFT entry must get "
+         "just enough packets to survive, about one per T seconds, and live long for its packet count. So the "
+         "per-entry gap between packets and time per packet sit near the timeout for every variant; changing "
+         "this means refreshing faster, which multiplies the attacker's cost. That is why the mean gap alone "
+         "carries 57 % of the model's split gain and why six flow features detect most attacks."),
+       W("<b>Host features generalise.</b> That one host holds many tiny entries is a property of the host, not "
+         "of the flow, so it holds for variants never seen in training; hence the source and table features "
+         "double the detection of attacks seen by no one."),
+       W("<b>Mitigation saturates.</b> A host is blocked after about 50 evictions in 10 s. An attacker with "
+         "about 1,700 entries refreshes about 170 of them per second, so even a detector that flags half of them "
+         "reaches 50 within a second once FEVER starts at 70 % occupancy. The block time is set by when the "
+         "table reaches 70 %, not by the detector's recall, so detectors with different F1 give almost the same "
+         "occupancy.")]
 
 st += [P("Q5. LOFT is timing-based: does FL convergence with more controllers affect detection or packet "
          "drops?", "q"),
@@ -143,6 +193,14 @@ st += [P("Q5. LOFT is timing-based: does FL convergence with more controllers af
        L("<b>Where timing matters:</b> when a new attack appears at one controller, the others stay unprotected "
          "until retraining and redeployment finish. This time to protection, and the packet drops during "
          "it, have not been measured. It is the first proposed experiment.")]
+st += [P("Why, in theory", "wh"), W("<b>Two separate timescales.</b> Under attack the table fills in about (0.7 x 3,500) / (2 "
+         "attackers x 100 new entries per 7 s), roughly 85 to 90 s, and FEVER reacts within a 1 s poll and a 10 s "
+         "window, with a model that does not change during the attack. Training happens before, so it is not in "
+         "this loop."),
+       W("<b>No stochastic convergence.</b> The number of exchanges is fixed (trees x depth) and each exchange "
+         "is an exact sum, whatever the number of controllers K. FedAvg's bounds depend on K, rounds and "
+         "heterogeneity; these do not. K changes only the data (better) and the cost: linear in K for the sums, "
+         "and K squared for the secure-aggregation masks, which is what sets the time to protection.")]
 
 st += [P("Q6. What is the threat model?", "q"),
        L("The attacker controls one or more hosts, knows the idle timeout and table size, and chooses its "
@@ -151,6 +209,10 @@ st += [P("Q6. What is the threat model?", "q"),
          "may read what they receive (honest but curious)."),
        L("Each controller's histogram sums are hidden by secure aggregation (pairwise masks): the trained model "
          "was identical bit for bit, at 2.1 % more training time.")]
+st += [P("Why, in theory", "wh"), W("A controller's histogram sums describe its traffic, so an aggregator that reads them learns "
+         "something about each network. Pairwise masks are random numbers that one controller adds and its "
+         "partner subtracts; in the sum they cancel exactly, so the aggregator learns only the total, which is "
+         "all the training needs.")]
 
 st += [P("Q7. What if a controller poisons the federated training?", "q"),
        P("We tested it (preregistered). Crude poisoning is caught; hiding an attack only one controller has "
@@ -166,6 +228,15 @@ st += [P("Q7. What if a controller poisons the federated training?", "q"),
          "blocked them at 141 s instead of 78 s, and new connections fell from 99 % to 60 %. The honest "
          "controllers cannot notice, because they have no Mimic data to check against. This is a limit of "
          "federated detection in general, and the paper will state it.")]
+st += [P("Why, in theory", "wh"), W("<b>Why falsified sums are caught.</b> With the logistic loss every honest row has -1 &lt; g &lt; 1 and "
+         "0 &lt; h &lt;= 1/4, so an honest bin sum must satisfy |G| &lt;= N and 0 &lt;= H &lt;= N/4. Sums multiplied "
+         "by 10 break this at once."),
+       W("<b>Why label flips pass the check.</b> Any labelling of real data gives valid gradients; to the "
+         "aggregator a lying controller looks like an honest one with different data."),
+       W("<b>Why the targeted lie cannot be caught.</b> An honest controller can test the model only on its own "
+         "data. Relabelling Mimic changes the model only where C2 and C3 have no data, so on everything they can "
+         "test, the poisoned and the clean model behave the same. The benefit of federation for an attack is "
+         "exactly the knowledge the others cannot verify: only C1 knew Mimic, so only C1 can corrupt it.")]
 
 st += [P("Q8. Methodological contributions and feasible directions", "q"),
        P("Contributions the paper can defend:", "a"),
