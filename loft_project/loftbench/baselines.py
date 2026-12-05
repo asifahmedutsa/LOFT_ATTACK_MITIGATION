@@ -70,6 +70,28 @@ def ftmaster_table_features(t, obs, src):
                      _entropy(src[obs["fids"]]), obs["count"] / obs["capacity"]], np.float32)
 
 
+def _pair_entropy(a, b):
+    """Joint entropy H(a, b) of two integer arrays (bits)."""
+    return _entropy(a.astype(np.int64) * 65536 + b.astype(np.int64))
+
+
+def port_disorder(src, sp, dp, a=0.5, b=0.5):
+    """FTMaster's DDoP and CDD (Eqs. 6-9): DDoP = a H(sp, dp) + (1 - a) H(dp | sp),
+    CDD = b H(src) + (1 - b) H(dp | sp), with H(dp | sp) = H(sp, dp) - H(sp)."""
+    if len(sp) == 0:
+        return 0.0, 0.0
+    hj = _pair_entropy(sp, dp)
+    hc = hj - _entropy(sp)
+    return a * hj + (1 - a) * hc, b * _entropy(src) + (1 - b) * hc
+
+
+def ftop_rule_features_pf(X, src, dst, sp, dp):
+    """FTOP's mitigation features as its paper lists them: pkt, byte, source and destination
+    ports, source and destination IPs (as integers), APAI (pkt / duration) and APS."""
+    NP, NB, DT, MPS, _ = rule_raw(X)
+    return np.column_stack([NP, NB, sp, dp, src, dst, NP / DT, MPS]).astype(np.float64)
+
+
 def ftop_table_features(obs):
     """pkt, byte, numrules, avgpkt (Eq. 7)."""
     n = obs["count"]
@@ -121,21 +143,27 @@ class FTMaster(_SourceBlock, Defense):
     name = "ftmaster"
     needs_features = True
 
-    def __init__(self, state_model, rule_model, monitor=0.70, window=3, block_frac=0.5):
+    def __init__(self, state_model, rule_model, monitor=0.70, window=3, block_frac=0.5, pf=False):
         self.state_model, self.rule_model = state_model, rule_model
         self.monitor, self.window, self.block_frac = monitor, window, block_frac
+        self.pf = pf                   # ftmaster-pf: DDoP and CDD added (docs/baselines_pf_prereg.md)
         self.admit_filter = self._admit
 
     def reset(self, ctx):
         self._block_reset(ctx)
         self.hist = deque(maxlen=self.window)
+        self.sp, self.dp = ctx.get("flow_sport"), ctx.get("flow_dport")
 
     def on_poll(self, t, obs):
         cap, n = obs["capacity"], obs["count"]
         self.hist.append(n)
         if n == 0 or np.mean(self.hist) < self.monitor * cap:
             return None, None
-        f = ftmaster_table_features(t, obs, self.src)[None, :]
+        f = ftmaster_table_features(t, obs, self.src)
+        if self.pf:
+            fi = obs["fids"]
+            f = np.r_[f, port_disorder(self.src[fi], self.sp[fi], self.dp[fi])].astype(np.float32)
+        f = f[None, :]
         if int(np.ravel(self.state_model.predict(f))[0]) == 0:
             return None, None
         p = _p1(self.rule_model, ftmaster_rule_features(obs["X"]))
@@ -168,6 +196,21 @@ class _Kalman1D:
         return float((self.F @ self.x)[0])          # estimate for the next poll
 
 
+class _KalmanDefault:
+    """pykalman's KalmanFilter with its defaults on the flow count (ftop-pf): one state, identity
+    transition and observation, unit noise covariances, initial mean 0 and covariance 1."""
+
+    def __init__(self):
+        self.x, self.P = 0.0, 1.0
+
+    def step(self, z):
+        P = self.P + 1.0                            # predict: x_{t|t-1} = x, P + Q
+        k = P / (P + 1.0)                           # gain with R = 1
+        self.x = self.x + k * (z - self.x)
+        self.P = (1.0 - k) * P
+        return float(self.x)                        # identity transition: the next poll's estimate
+
+
 class FTOP(Defense):
     """FTOP: Kalman predictor -> RF table detector -> RF per-rule mitigator, and a Preventer
     that evicts the lowest significance-score rules until the count is below TH.
@@ -181,13 +224,21 @@ class FTOP(Defense):
     name = "ftop"
     needs_features = True
 
-    def __init__(self, state_model, rule_model, th0=0.80, alpha=0.70):
+    def __init__(self, state_model, rule_model, th0=0.80, alpha=0.70, pf=False):
         self.state_model, self.rule_model = state_model, rule_model
         self.th0, self.alpha = th0, alpha
+        self.pf = pf                   # ftop-pf: pykalman defaults, IPs and ports in the rule features
 
     def reset(self, ctx):
-        self.kf = _Kalman1D()
+        self.kf = _KalmanDefault() if self.pf else _Kalman1D()
         self.counter = 0
+        self.keys = [ctx.get(k) for k in ("flow_src", "flow_dst", "flow_sport", "flow_dport")]
+
+    def _rule_features(self, obs):
+        if not self.pf:
+            return ftop_rule_features(obs["X"])
+        fi = obs["fids"]
+        return ftop_rule_features_pf(obs["X"], *(a[fi] for a in self.keys))
 
     @staticmethod
     def _ss(obs):
@@ -206,7 +257,7 @@ class FTOP(Defense):
         gone = np.zeros(n, bool)
         if attack:
             self.counter += 1
-            gone |= _p1(self.rule_model, ftop_rule_features(obs["X"])) >= 0.5
+            gone |= _p1(self.rule_model, self._rule_features(obs)) >= 0.5
         else:
             self.counter = 0
         # Preventer: after mitigation (or when no attack is detected), evict the
@@ -234,9 +285,10 @@ class FloRa(_SourceBlock, Defense):
     name = "flora"
     needs_features = True
 
-    def __init__(self, rule_model, trigger=0.70, dur_s=100.0, block_after=50):
+    def __init__(self, rule_model, trigger=0.70, dur_s=100.0, block_after=50, pf=False, idle=10.0):
         self.rule_model = rule_model
         self.trigger, self.dur_s, self.block_after = trigger, dur_s, block_after
+        self.pf, self.idle = pf, idle   # flora-pf: the paper's candidate rule (Algorithm 3)
         self.admit_filter = self._admit
 
     def reset(self, ctx):
@@ -248,7 +300,14 @@ class FloRa(_SourceBlock, Defense):
             return None, None
         src = self.src[obs["fids"]]
         psi = (src >> 24) != 10
-        cand = np.flatnonzero(((t - obs["install_t"]) > self.dur_s) | psi)
+        old = (t - obs["install_t"]) > self.dur_s
+        if self.pf:
+            # Older than 100 s and (packet arrival period below the idle timeout or a possibly
+            # spoofed source); CRS needs payloads and is left out.
+            gap = rule_raw(obs["X"])[4]
+            cand = np.flatnonzero(old & ((gap < self.idle) | psi))
+        else:
+            cand = np.flatnonzero(old | psi)
         if len(cand) == 0:
             return None, None
         p = _p1(self.rule_model, flora_rule_features(obs["X"][cand]))
@@ -284,26 +343,41 @@ class FTODDetector:
     a benign benchmark window), ESIPs (entropy of the entries' source addresses) and the variation
     of the growth of new sources (VGNS, standing in for VGFSP and VGFDP, see FTODefender)."""
 
-    def __init__(self, benchmark, eps, window=10):
+    def __init__(self, benchmark, eps, window=10, ports=False):
         self.benchmark, self.eps, self.window = np.asarray(benchmark, float), eps, window
+        self.ports = ports             # ftodefender-pf: VGFSP and VGFDP from the entries' ports
 
     def reset(self):
         self.counts = deque(maxlen=self.window)
         self.growth = deque(maxlen=self.window)
         self.seen = set()
+        self.gsp, self.gdp = deque(maxlen=self.window), deque(maxlen=self.window)
+        self.sp_seen, self.dp_seen = set(), set()
 
-    def features(self, obs, src):
+    @staticmethod
+    def _var(g):
+        g = np.asarray(g, float)
+        return float(g.std(ddof=1)) if len(g) > 1 else 0.0
+
+    @staticmethod
+    def _foreign(vals, seen):
+        """Ports not seen before in the run (Algorithm 1, lines 13-18), added to seen."""
+        u = set(np.unique(vals).tolist())
+        new = len(u - seen)
+        seen.update(u)
+        return new
+
+    def features(self, obs, src, sp=None, dp=None):
         s = src[obs["fids"]]
         self.counts.append(obs["count"])
-        u = np.unique(s)
-        new = int(len(set(u.tolist()) - self.seen))
-        self.seen.update(u.tolist())
-        self.growth.append(new)
         sft = edr(np.asarray(self.counts, float), self.benchmark, self.eps)
         esip = _entropy(s) if len(s) else 0.0
-        g = np.asarray(self.growth, float)
-        vg = float(g.std(ddof=1)) if len(g) > 1 else 0.0
-        return np.array([sft, esip, vg])
+        if self.ports:
+            self.gsp.append(self._foreign(sp[obs["fids"]], self.sp_seen))
+            self.gdp.append(self._foreign(dp[obs["fids"]], self.dp_seen))
+            return np.array([sft, esip, self._var(self.gsp), self._var(self.gdp)])
+        self.growth.append(self._foreign(s, self.seen))
+        return np.array([sft, esip, self._var(self.growth)])
 
 
 def critic_weights(F):
@@ -342,6 +416,7 @@ class FTODefender(_SourceBlock, Defense):
         self._block_reset(ctx)
         self.detector.reset()
         self.last_ds = 1.0
+        self.sp, self.dp = ctx.get("flow_sport"), ctx.get("flow_dport")
 
     def score(self, f):
         z = (self.fmax - f) / np.maximum(self.fmax - self.fmin, 1e-12)
@@ -350,7 +425,7 @@ class FTODefender(_SourceBlock, Defense):
     def on_poll(self, t, obs):
         if obs["count"] == 0:
             return None, None
-        self.last_ds = self.score(self.detector.features(obs, self.src))
+        self.last_ds = self.score(self.detector.features(obs, self.src, self.sp, self.dp))
         if self.last_ds >= self.th1:
             return None, None
         p = _p1(self.rule_model, ftod_rule_features(obs["X"]))
@@ -401,6 +476,7 @@ class RDefender(Defense):
         self.base = None               # per-port counts at the previous overflow
         self.pi_since = 0.0            # Packet-Ins since the previous overflow
         self.last_t = 0.0
+        self.pi_mark = 0.0             # rdefender-pf: Packet-In count at the previous overflow
 
     def _counts(self, fids):
         return np.bincount(self.port[fids], minlength=self.n_ports).astype(float)
@@ -414,6 +490,8 @@ class RDefender(Defense):
         counts = self._counts(fids)
         if self.base is None:
             self.base = counts.copy()
+        if self.events == "event":
+            return None, None          # rdefender-pf: deletions happen in on_overflow
         if obs["count"] < cap - 1 and obs["table_full_last"] == 0:
             return None, None
         if self.events == "poll":
@@ -421,9 +499,24 @@ class RDefender(Defense):
         else:
             nd = max(int(np.ceil(self.fp * self.tp)), 1)
             n_ev = min(max(int(np.ceil(obs["table_full_last"] / nd)), 1), self.max_events)
+        return self._round(fids, counts, self.pi_since, n_ev, nd), None
+
+    def on_overflow(self, t, fids, packet_ins):
+        """rdefender-pf: one overflow event (an install the full table refused), handled when the
+        controller receives it, as the paper reacts to each overflow. fids are the entries the
+        controller believes installed; packet_ins its running Packet-In count."""
+        if self.base is None or len(fids) == 0:
+            return None
+        pi = max(packet_ins - self.pi_mark, 1.0)
+        self.pi_mark = packet_ins
+        nd = max(int(np.ceil(self.fp * self.tp)), 1)
+        return self._round(fids, self._counts(fids), pi, 1, nd)
+
+    def _round(self, fids, counts, pi_since, n_ev, nd):
+        """Attacked-ports detection, credit evaluation and random deletion for n_ev overflow events."""
         # Attacked-ports detection (Algorithm 1): high rate first, then low rate.
         flag, pa = None, []
-        score_h = (counts - self.base) / max(self.pi_since, 1.0)
+        score_h = (counts - self.base) / max(pi_since, 1.0)
         for p in range(self.n_ports):
             if score_h[p] + self.gamma * sum(self.ch[p]) >= self.thr_h:
                 pa.append(p)
@@ -454,7 +547,7 @@ class RDefender(Defense):
             own = fids[ports == p]
             if len(own) and k > 0:
                 dels.append(self.rng.choice(own, min(k, len(own)), replace=False))
-        return (np.concatenate(dels) if dels else None), None
+        return np.concatenate(dels) if dels else None
 
 
 class SIFT(Defense):

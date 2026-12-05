@@ -99,7 +99,7 @@ DEFENSES = ("none", "evict", "sift", "tableguard", "dualguard", "dms-btt", "port
             "dualguard+fairevictq", "ensguard", "ensguard-v4lite", "ensguard-v5", "ensguard-v5-noml",
             "ftodefender", "ensguard-v6", "fever", "fever-fl", "fever-fl-bag", "fever-fl-ll", "fever-fl-ll-pg",
             "fever-fl-ll-noing", "fever-ll-local", "fever-ll-novol", "fever-noml", "ftmaster-pool", "ftop-pool", "ftodefender-pool", "flora-pool", "dms-btt-pool",
-            "dms-btt-h1", "dms-btt-h1-pool", "fever-fl-ll-ka", "fever-fx-nosrc", "fever-fx-ddos", "fever-fl-pois") + tuple(SENS)
+            "dms-btt-h1", "dms-btt-h1-pool", "fever-fl-ll-ka", "fever-fx-nosrc", "fever-fx-ddos", "fever-fl-pois", "ftmaster-pf", "ftop-pf", "ftodefender-pf", "flora-pf", "dms-btt-pf", "rdefender-pf") + tuple(SENS)
 
 
 def ip2int(s):
@@ -137,6 +137,12 @@ def build_defense(name, model_dir, domain, model_path=None, switch=None):
     # +hostid: PortGuard's quota per host (source MAC) instead of per ingress port; the
     # controller handles the identity and port security (LoftController._port).
     name = name[:-len("+hostid")] if name.endswith("+hostid") else name
+    if name.endswith("-pf"):
+        # Paper-faithful versions (docs/baselines_pf_prereg.md): models and settings under the same
+        # names in <model_dir>/pf_<D>/; dms-btt-pf runs as dms-btt-h1 with that folder's knobs.
+        name, model_dir = name[:-len("-pf")], os.path.join(model_dir, f"pf_{domain}")
+        if name == "dms-btt":
+            name = "dms-btt-h1"
     if name.endswith("-pool"):
         # Data-matched arm (preregistration, fix 1): the baseline trained on C1-C3 pooled, its files
         # under the same names in <model_dir>/pool_<D>/ (with the same knobs).
@@ -169,9 +175,12 @@ def build_defense(name, model_dir, domain, model_path=None, switch=None):
         if switch is None or not os.path.exists(cp):
             cp = os.path.join(model_dir, f"ftod_config_{domain}.json")
         c = json.load(open(cp))
-        return FTODefender(LGBMLRJSON(os.path.join(model_dir, f"ftod_rule_{domain}.json")),
-                           FTODDetector(c["benchmark"], c["eps"], c["window"]), c["weights"], c["fmax"],
-                           c["fmin"], th1=c["th1"], th2=c["th2"], min_evict=c["min_evict"])
+        d = FTODefender(LGBMLRJSON(os.path.join(model_dir, f"ftod_rule_{domain}.json")),
+                        FTODDetector(c["benchmark"], c["eps"], c["window"]), c["weights"], c["fmax"],
+                        c["fmin"], th1=c["th1"], th2=c["th2"], min_evict=c["min_evict"])
+        if c.get("ports"):
+            d.detector.ports = True
+        return d
     if name in ("ftmaster", "ftop", "flora", "rdefender"):
         # Published baselines (E4/E5), with the knobs and models of the simulator's E2.
         b = json.load(open(os.path.join(model_dir, "baselines.json")))
@@ -285,10 +294,16 @@ class Switch:
         self.del_pending, self.idle_of, self.prev, self.prev_t = set(), {}, {}, 0.0
         self.fid_of, self.key_of, self.src_of = {}, [], np.zeros(MAX_FLOWS, np.int64)
         self.port_of = np.full(MAX_FLOWS, OTHER_PORT, np.int16)
+        # Destination address and transport ports of each flow (the -pf baselines' features).
+        self.dst_of = np.zeros(MAX_FLOWS, np.int64)
+        self.sport_of, self.dport_of = np.zeros(MAX_FLOWS, np.int64), np.zeros(MAX_FLOWS, np.int64)
+        # rdefender-pf: the entries the controller believes installed between polls.
+        self.last_fids, self.new_since, self.del_since = np.zeros(0, np.int64), [], set()
         self.tracker = FeatureTracker(MAX_FLOWS, self.src_of, ctl.capacity, 1.0)
         self.install_t = np.zeros(MAX_FLOWS)
         self.defense.reset({"cfg": None, "n_flows": MAX_FLOWS, "flow_src": self.src_of,
-                            "flow_port": self.port_of, "n_ports": N_PORTS})
+                            "flow_port": self.port_of, "n_ports": N_PORTS, "flow_dst": self.dst_of,
+                            "flow_sport": self.sport_of, "flow_dport": self.dport_of})
         self.admit = getattr(self.defense, "admit_filter", None)
         self.pg = self.defense if isinstance(self.defense, PortGuard) else None
         # ensguard: the evict-block layer inside PortGuard; its blocked hosts get drop rules.
@@ -484,6 +499,8 @@ class LoftController(app_manager.RyuApp):
             S.key_of.append(k)
             S.src_of[fid] = ip2int(ip.src)
             S.port_of[fid] = self._port(S, mac, in_port)
+            S.dst_of[fid] = ip2int(k[1])
+            S.sport_of[fid], S.dport_of[fid] = int(k[3]), int(k[4])
         if self.lean and (now - S.last_install.get(k, -1e9) < 0.5
                           or now < S.refused_until.get(k, 0.0)):
             # Install already in flight, or refused moments ago: forward this packet
@@ -513,6 +530,7 @@ class LoftController(app_manager.RyuApp):
         S.install_t[fid] = round(t, 3)
         S.idle_of[fid] = max(idle, 1)
         S.cnt["installs"] += 1
+        S.new_since.append(fid)
         self.fw.writerow([round(t, 3), "install", *k, S.name])
         return "installed"
 
@@ -666,6 +684,8 @@ class LoftController(app_manager.RyuApp):
                 S.cnt["drop_rule_full"] += 1
                 return
             S.cnt["table_full"] += 1
+            if getattr(S.defense, "events", None) == "event":
+                self._overflow_event(S)
             k = self.xid_key.pop(x, None)
             if k is not None:
                 now = time.time()
@@ -673,6 +693,18 @@ class LoftController(app_manager.RyuApp):
                 if self.lean:
                     S.refused_until[k] = now + 1.0
                     S.last_install.pop(k, None)
+
+    def _overflow_event(self, S):
+        """rdefender-pf: rDefender's response to one overflow, on the entries of the last poll plus
+        those installed since, less those deleted since."""
+        live = np.union1d(S.last_fids, np.array(S.new_since, np.int64))
+        if S.del_since:
+            live = np.setdiff1d(live, np.fromiter(S.del_since, np.int64))
+        dels = S.defense.on_overflow(time.time() - self.t0, live, float(S.cnt["packet_in"]))
+        if dels is not None:
+            for f in np.unique(np.asarray(dels, np.int64)).tolist():
+                self._delete(S, int(f))
+                S.cnt["deletes"] += 1
 
     def _evictions(self, S, t, fids, pk):
         """Log entries the switch evicted since the last poll: gone (or reinstalled) without a
@@ -767,6 +799,7 @@ class LoftController(app_manager.RyuApp):
                    table_full_last=S.cnt["table_full"] - S._tf_last,
                    pkts=pk, bytes=by, install_t=inst, X=X, dms=dms, state=state)
         S._tf_last = S.cnt["table_full"]
+        S.last_fids, S.new_since, S.del_since = fids, [], set()
         dels, dems = S.defense.on_poll(t, obs) if n else (None, None)
         if S.srcblock and len(S.defense._blocked_arr) > len(S.src_dropped):
             now = time.time()
@@ -889,6 +922,7 @@ class LoftController(app_manager.RyuApp):
         S.last_install.pop(k, None)           # a demoted flow may reinstall at once
         if self.evict_mode:
             S.del_pending.add(fid)
+        S.del_since.add(fid)
         dp.send_msg(p.OFPFlowMod(datapath=dp, command=o.OFPFC_DELETE_STRICT, priority=PRIO,
                                  match=self._match(p, k), out_port=o.OFPP_ANY,
                                  out_group=o.OFPG_ANY))
