@@ -81,6 +81,40 @@ st += [P("0. FEVER in four sentences", "h"),
          "host's rules and blocks that host for good at its port. The last page gives one sentence per question "
          "for quick use.")]
 
+# ---------------------------------------------------------------- attacks
+st += [P("The attack types used in our tests", "h"),
+       P("Every attack is a LOFT attack: the attacker opens new fake conversations in bursts and refreshes each "
+         "one with a small packet before its 10 s idle timeout, so the rules stay in the table. The types differ "
+         "in how many rules they open per burst, how long they wait between bursts, how big their packets are, and "
+         "which source addresses they use (loftbench/config.py). G1 to G3 are the three attack strengths of the "
+         "DMS-BTT paper; the others are our own variants."),
+       *table([["Name", "What it does, in plain words", "Source addresses", "New rules per burst; gap",
+                "Seen in training by"],
+               ["G1", "Plain LOFT, weakest of DMS-BTT's three strengths", "pool of 256", "75; 5-8.5 s", "C1"],
+               ["G2", "Plain LOFT with tiny (64-byte) packets, the classic form", "the attacker's own", "100; "
+                "5.5-9 s", "C2"],
+               ["G3", "Plain LOFT, strongest of DMS-BTT's three strengths", "pool of 256", "125; 6-9.5 s", "C3"],
+               ["Mimic", "Disguised: normal packet sizes and 1-3 packets per refresh, so each rule looks like a "
+                "normal small conversation", "pool of 256", "100; 6-9.5 s", "C1"],
+               ["Spoof", "Plain LOFT with forged source addresses, so no single host seems to hold many rules",
+                "random forged", "100; 5.5-9 s", "C2"],
+               ["Pulse", "Attacks for 60 s, pauses for 30 s, and repeats, with large bursts", "the attacker's own", "300; "
+                "5-8 s", "C3"],
+               ["Slow", "Fills the table slowly with few rules, normal sizes and forged addresses", "random forged",
+                "45; 8-9.8 s", "nobody"],
+               ["Aware", "Knows the defenses: refreshes often (every 2-3 s) with normal sizes, tuned against our "
+                "earlier defenses", "pool of 256", "100; 2-3 s (at most 1,700 rules)", "nobody"],
+               ["EVX", "Stays just under FEVER's volume limit by holding at most 628 rules per attacker",
+                "the attacker's own", "100; 5.5-9 s (at most 628 rules)", "nobody (held out)"]],
+              [14, 66, 26, 30, 30], "Table 0. The attack types. The tests use seven: G2, Spoof, Pulse, Mimic, "
+              "Aware, Slow and EVX."),
+       P("<b>Why several types matter.</b> Earlier LOFT papers test one attack shape (tiny packets, one packet "
+         "per refresh, one source) at several strengths, like G1 to G3. The other types change exactly what "
+         "their detectors look at: packet size (Mimic, Slow, Aware), the source address (Spoof, Slow), timing "
+         "(Pulse, Aware) and volume (EVX). The \"seen in training by\" column gives the three groups used "
+         "throughout: attacks a controller has seen itself, attacks only another controller has seen, and "
+         "attacks nobody has seen.")]
+
 # ---------------------------------------------------------------- 1
 st += [P("1. Is FEVER only federated learning with different inputs? Is federation really needed?", "h"),
        SAY("Partly yes: the method and the features are known. What is new is the measurement. Federation is "
