@@ -58,8 +58,13 @@ for m in ("none", "ftop-pf", "dms-btt-pf"):
         if d is None:
             miss.append(f"Part C {m} seed {s}")
             continue
-        rows.append(dict(part="C", attack="A2", method=m, seed=s, run=os.path.basename(d),
-                         **{k: val(r, k) for k in KEYS}))
+        row = dict(part="C", attack="A2", method=m, seed=s, run=os.path.basename(d),
+                   **{k: val(r, k) for k in KEYS})
+        # The dumbbell has one monitored switch, logged by the controller itself, so its Pa
+        # column carries no switch suffix.
+        if row["attack_share_avg_pct_s11"] is None:
+            row["attack_share_avg_pct_s11"] = val(r, "attack_share_avg_pct")
+        rows.append(row)
 # FEVER check
 chk = {}
 for v in ("A2", "A4"):
