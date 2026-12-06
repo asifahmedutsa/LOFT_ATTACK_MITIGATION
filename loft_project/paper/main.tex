@@ -640,8 +640,9 @@ FEVER trains a flow-entry detector across SDN controllers without moving their r
 scores to drive eviction and ingress blocking. On a testbed with real traffic, seven attacks and six reimplemented
 defenses, it harmed fewer benign flows and kept more new connections working than every baseline, and
 federated training let a controller detect an attack it had never recorded. Detecting slow attacks with
-spoofed sources, a block condition that also stops attackers that open new flows, and setting a threshold that
-transfers to a new network are left for future work.
+spoofed sources, a block condition that also stops attackers that open new flows, a threshold that
+transfers to a new network, and training that a controller cannot bias against an attack only it has
+recorded are left for future work.
 
 \bibliographystyle{IEEEtran}
 \bibliography{refs}
