@@ -395,7 +395,7 @@ in training; G1 and G3 appear only in the training data.
 \textit{Compared methods.} We compare FEVER with no defense and with six published defenses that we
 reimplemented from their papers: FTMaster, FTOP, FTODefender, FloRa, DMS-BTT and rDefender. Their
 classifiers are trained on C3's recordings, as each paper trains on one network, and, to compare at equal
-data, also on the pooled recordings of C1 to C3. Four ablations of FEVER remove, in turn, the federated
+data, also on the pooled recordings of C1 to C3. Section~\ref{sec:pf} tests versions closer to the papers. Four ablations of FEVER remove, in turn, the federated
 training (detector trained on C3 only), the volume rule, the detector, and ingress blocking.
 
 \textit{Measures and tests.} \textit{Benign harm} is the share of benign flows that were refused at least
@@ -448,6 +448,44 @@ However, FEVER did not outperform every baseline on every attack. FTODefender he
 about 0.2\,\%, below FEVER, so H2 fails against it; the price was a benign harm of 3.4\,\% and a
 new-connection success of 45.6\,\%. Under Slow, every method left about 20\,\% of the table to the
 attackers, and FEVER's volume rule let the EVX attackers keep 17.7\,\%, so H5 is not supported on T1B.
+
+\subsection{Baselines closer to their papers}
+\label{sec:pf}
+
+\input{tables/table_pf}
+
+Our reimplementations differ from the papers in some details, partly because they were first written for
+a simulator whose entries carried no ports. In a further preregistered study we built a version of each
+baseline closer to its paper (-pf): FTMaster with its DDoP and CDD features and its models trained on the
+testbed, FTOP with the address and port features its paper lists and its state model trained on the
+testbed, FTODefender with VGFSP and VGFDP and without our minimum eviction count before a block, FloRa
+with its candidate rule as stated, DMS-BTT with its threshold $H_2 = 0.75$ and without our blocklist, and
+rDefender reacting to each table-full error. The gaps that remain are FloRa's CRS, which needs payloads,
+and rDefender's deletion inside the switch, which needs its hardware.
+
+First, we ran the setting of DMS-BTT's Table~6 \cite{tang2025dmsbtt} on the testbed: a dumbbell of two
+switches, bigFlows at about 300 packets/s per benign host, tables of 3,500 entries, G2 and 600\,s runs,
+with three seeds. The paper reports an average attack share of 60.43\,\% without a defense, 19.82\,\%
+under FTOP and 5.25\,\% under DMS-BTT. We measured 80.9\,\%, 33.8\,\% and 32.0\,\%, outside the
+15, 10 and 5 points we had set as the limits for a reproduction. We therefore did not reproduce the
+paper's results, and DMS-BTT held the attackers to about the same share as FTOP. These runs do not show
+whether the difference comes from our implementation or from details of the setting that the paper does
+not give, such as how the traffic is replayed; the benign rate in our setting varied from 204 to 395
+packets/s per host.
+
+Second, we repeated the comparison of Table~\ref{tab:tests} against the -pf versions on G2, Spoof,
+Pulse, Mimic and Aware (90 runs). Rerunning FEVER on G2 and Mimic gave the occupancy of the main campaign
+within 0.02 points. Table~\ref{tab:pf} gives the means beside those of our campaign versions. FEVER
+harmed fewer benign flows than four of the six -pf versions in a significant number of runs; against
+FTMaster-pf and FloRa-pf it harmed fewer in 11 and 12 of 15 runs, which is not significant after Holm's
+correction, although their mean harm was 2.1\,\% and 3.5\,\% against FEVER's 0.007\,\%. FEVER left a
+lower occupancy than five of the six. FTODefender-pf, without the minimum eviction count, held G2 at
+0.2\,\% against FEVER's 4.8\,\%, but in all 15 runs it began blocking benign sources about 6\,s into the
+run, before the attack started (8 to 55 benign sources per run). No ping or probe connection succeeded in
+any of its runs, and its harm rose to 14.7\,\%. This is why our campaign version requires a minimum
+number of evictions before a block. FEVER kept more new connections
+working than every -pf version. 15 of the 18 tests are supported, and the -pf versions change none of
+the conclusions of Section~\ref{sec:results} drawn from the campaign versions.
 
 \subsection{Effect of federated training}
 
@@ -538,8 +576,9 @@ improved the results under Mimic, but added little under G2, which the local det
 recognises, and under Aware, which no controller had seen.
 
 The testbed is small, with one machine, three switches, at most eight attackers and runs of 300\,s. The
-baselines are reimplementations, and some details, such as FTODefender's blocking rule and DMS-BTT's
-thresholds, follow our reading of their papers. A crowd sent by a single host looks to FEVER like an
+baselines are reimplementations. Versions closer to the papers changed none of the conclusions
+(Section~\ref{sec:pf}), but in DMS-BTT's own setting we did not reproduce its published attack shares,
+and some gaps remain, such as FloRa's payload features and rDefender's deletion inside the switch. A crowd sent by a single host looks to FEVER like an
 attacker, and a per-host rule cannot tell them apart by volume alone. The keep-alive condition stopped
 these blocks, but it was tested with three seeds, and it never blocks an attacker that opens new flows instead of
 refreshing old ones; deleting idle entries left such an attacker about a third of the share it held

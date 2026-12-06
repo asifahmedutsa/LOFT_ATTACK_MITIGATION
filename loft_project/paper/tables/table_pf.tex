@@ -1,0 +1,22 @@
+\begin{table}[t]
+\centering
+\caption{Baselines as in our campaign and closer to their papers (-pf) on T1B: means over the 15 seed-paired runs of G2, Spoof, Pulse, Mimic and Aware, and the tests of FEVER against each -pf version (P1 harm, P2 occupancy, P3 new-connection success).}
+\label{tab:pf}
+\footnotesize
+\setlength{\tabcolsep}{2pt}
+\begin{tabular}{lrrrrrrc}
+\toprule
+& \multicolumn{2}{c}{Harm (\%)} & \multicolumn{2}{c}{Occupancy (\%)} & \multicolumn{2}{c}{New conn. (\%)} & \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}
+Method & Camp. & -pf & Camp. & -pf & Camp. & -pf & P1/P2/P3 \\
+\midrule
+FEVER & \multicolumn{2}{c}{0.007} & \multicolumn{2}{c}{6.1} & \multicolumn{2}{c}{87.8} & \\
+FTMaster & 2.23 & 2.15 & 31.1 & 31.3 & 35.0 & 30.8 & no/yes/yes \\
+FTOP & 2.26 & 3.84 & 32.2 & 34.2 & 23.7 & 22.5 & yes/yes/yes \\
+FTODefender & 2.48 & 14.74 & 19.1 & 16.3 & 51.8 & 0.0 & yes/no/yes \\
+FloRa & 4.00 & 3.53 & 30.0 & 32.9 & 28.6 & 31.8 & no/yes/yes \\
+DMS-BTT & 0.85 & 2.14 & 29.9 & 33.0 & 21.5 & 23.1 & yes/yes/yes \\
+rDefender & 3.04 & 4.67 & 34.8 & 34.5 & 23.8 & 23.8 & yes/yes/yes \\
+\bottomrule
+\end{tabular}
+\end{table}
