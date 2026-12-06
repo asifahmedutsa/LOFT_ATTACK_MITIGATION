@@ -598,6 +598,23 @@ connections working instead of 99.0\,\%; the eviction rule still blocked all att
 needs each controller's sums in the clear, so it cannot run under the masks of
 Section~\ref{sec:secagg} as built.
 
+\subsection{Time to protection}
+\label{sec:ttp}
+
+Federated training protects a controller against an attack that another controller has recorded, but
+only after that controller has recorded enough of it. In a preregistered study we retrained the
+federated detector with only the first 15, 30, 60 or 120\,s of C1's first Mimic recording, or with none
+of it. Each training took 30\,s to 37\,s, and loading a new model into the controller took at most
+48\,ms per switch. Mimic recall on the T1B test recordings was 0.2\,\% without Mimic, 0.4\,\% with
+30\,s, 3.6\,\% with 60\,s and 15.8\,\% with 120\,s, against 60.9\,\% with C1's three recordings (about
+750\,s of attack); no other attack's recall fell. On the testbed (18 runs, seeds 4450--4452), the
+detectors trained on 30\,s to 120\,s left the Mimic attackers 12.5\,\% to 13.9\,\% of the table, as
+without Mimic (13.0\,\%), against 4.0\,\% with all three recordings. A controller that loaded the
+60\,s model 50\,s into the attack blocked the first attacker 73\,s to 85\,s later, about when the
+eviction rule blocked it without the model. The training and the load therefore take seconds, and the
+time to protection is set by how much of a new attack the first controller must record and label,
+here several minutes.
+
 \subsection{Secure aggregation and a federated threshold}
 \label{sec:secagg}
 
@@ -618,7 +635,8 @@ the table free; without it, FEVER left the attackers 23\,\% to 35\,\% of the tab
 entries were installed again within seconds. The detector determines how early the block comes, and its
 quality depends on whether some controller has seen a similar attack. Federated training therefore
 improved the results under Mimic, but added little under G2, which the local detector already
-recognises, and under Aware, which no controller had seen.
+recognises, and under Aware, which no controller had seen. Federated training also does not act at once: a controller is protected only after
+another has recorded several minutes of the new attack (Section~\ref{sec:ttp}).
 
 The testbed is small, with one machine, three switches, at most eight attackers and runs of 300\,s. The
 baselines are reimplementations. Versions closer to the papers changed none of the conclusions
