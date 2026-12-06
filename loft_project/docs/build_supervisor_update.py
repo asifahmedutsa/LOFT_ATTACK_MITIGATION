@@ -1,7 +1,8 @@
 """Builds docs/fever_supervisor_update.pdf: a plain-words briefing for the supervisor on where FEVER stands
-on 6 December 2026, with the two studies finished since docs/fever_supervisor_briefing.pdf (baselines closer
-to their papers, time to protection). Numbers from docs/handoff.md, results/testbed_baselines_pf,
-results/ttp and results/testbed_ttp.
+on 6 December 2026, with the studies finished since docs/fever_supervisor_briefing.pdf (baselines closer
+to their papers, time to protection, the controller memory fix, a lighter federated detector). Numbers from
+docs/handoff.md, results/testbed_baselines_pf, results/ttp, results/testbed_ttp, results/memfix,
+results/light and results/testbed_light.
 
     PYTHONPATH=. ~/.venvs/loft/bin/python docs/build_supervisor_update.py
 """
@@ -69,7 +70,7 @@ def table(rows, widths, cap):
 
 
 st = [P("FEVER: Supervisor Briefing, 6 December 2026", "title"),
-      P("Where the project stands, and the two studies finished since the last briefing", "sub")]
+      P("Where the project stands, and the studies finished since the last briefing", "sub")]
 
 # ---------------------------------------------------------------- 1
 st += [P("1. FEVER in four sentences", "h"),
@@ -96,7 +97,8 @@ st += [P("2. The main result (final campaign, 532 testbed runs)", "h"),
          "only by another controller from 75.8 % to 90.5 %, and of Mimic from 0.2 % to 60.9 %. At the last "
          "briefing two questions were open: are our versions of the six defenses fair to their papers, and how "
          "long does a controller stay unprotected after another controller first sees a new attack? Both "
-         "studies are now finished.")]
+         "studies are now finished. Since then we also cut FEVER's controller memory and tested whether a much "
+         "lighter federated detector is enough (Sections 5 and 6).")]
 
 # ---------------------------------------------------------------- 3
 st += [P("3. Study 1: baselines closer to their papers", "h"),
@@ -192,7 +194,76 @@ st += [P("4. Study 2: time to protection", "h"),
          "labelling takes in practice. The paper now says this in Section VI-I and in the discussion.")]
 
 # ---------------------------------------------------------------- 5
-st += [PageBreak(), P("5. All studies at a glance", "h"),
+st += [P("5. Controller memory", "h"),
+       SAY("FEVER's controller used about 75 MB more memory than a controller with no defense. We found two "
+           "causes, fixed both without changing any decision, and checked on the testbed: the extra memory is now "
+           "about 5 to 15 MB."),
+       L("<b>Scoring all rules at once.</b> The detector scored all rules of a table in one step, which took "
+         "67 MB for 3,500 rules. It now scores 500 rules at a time: 9 MB, the same scores."),
+       L("<b>Arrays sized for a million flows.</b> The eviction code set aside space for 2<super>20</super> "
+         "flows per switch (about 24 MB each) when it started. It now grows the space as flows appear."),
+       *table([["Run (seeds 4160-4162)", "Before the fix", "After the fix", "No defense"],
+               ["Mimic attack", "242-282 MB", "169-173 MB", "about 220 MB"],
+               ["Normal traffic only", "234-237 MB", "162-165 MB", "about 159 MB"]],
+              [50, 36, 36, 36], "Table 5. Peak controller memory on the testbed (6 runs, one repeated)."),
+       P("Every Mimic run still blocked both attackers and no normal host, and harmed no normal flow. Mimic's "
+         "share of the table was 5.7 % against 4.9 % in the campaign, which we read as run-to-run variation.")]
+
+# ---------------------------------------------------------------- 6
+st += [P("6. Study 3: a lighter federated detector", "h"),
+       SAY("FEVER's detector (300 trees) is accurate but its training sends 2.6 GB between three controllers. "
+           "A detector with 30 small trees, trained the same exact and secured way, sends 11 MB, about 1/230, "
+           "and loses little offline. On the testbed it protected about as well on G2, worse on Mimic and better on Aware, and harmed no normal "
+           "host, so it is a cheaper option with a known cost, not a replacement."),
+       P("6.1 The question", "h2"),
+       P("Can a lighter model, trained across C1-C3 in the same lossless way (the controllers add totals; no "
+         "model is averaged) and under the same secure aggregation, detect about as well at a fraction of the "
+         "cost? Six models were fixed in advance, with no tuning: two smaller XGBoost models (XS: 100 trees of "
+         "depth 4; XXS: 30 trees of depth 3, 64 bins), XGBoost's random-forest mode, logistic regression, "
+         "naive Bayes and a small neural network (17-32-1). The last three are trained from masked sums, and "
+         "each gave the same model as training on the pooled rows (largest difference below 10<super>-8</super>)."),
+       P("6.2 Offline result", "h2"),
+       *table([["Model", "F1", "Mimic caught", "Attacks seen only elsewhere", "False alarms", "Training traffic",
+                "Training time"],
+               ["FEVER (300 trees)", "86.8 %", "60.9 %", "90.5 %", "0.72 %", "2,602 MB", "38 s"],
+               ["XS (100 trees)", "86.6 %", "61.0 %", "90.5 %", "0.56 %", "271 MB", "15 s"],
+               ["XXS (30 trees)", "85.3 %", "53.9 %", "88.6 %", "0.20 %", "11 MB", "8 s"],
+               ["Random forest", "85.2 %", "54.6 %", "87.6 %", "0.12 %", "1,243 MB", "14 s"],
+               ["Neural network", "81.4 %", "54.6 %", "75.4 %", "0.36 %", "6 MB", "460 s"],
+               ["Naive Bayes", "69.8 %", "14.1 %", "64.0 %", "0.00 %", "under 0.01 MB", "0.2 s"],
+               ["Logistic regression", "60.5 %", "28.8 %", "49.0 %", "0.11 %", "0.1 MB", "8 s"]],
+              [36, 16, 22, 30, 20, 26, 20], "Table 6. Light detectors on the T1B test recordings."),
+       L("<b>Supported:</b> XS and XXS meet every preregistered condition (Mimic at least 80 % of FEVER's, "
+         "attacks seen elsewhere at most 5 points lower, F1 at most 2 points lower, false alarms at most 1 %, "
+         "traffic at most a quarter). XXS has the least traffic, so it went to the testbed."),
+       L("<b>Supported:</b> no light model beats FEVER's detector on both F1 and Mimic."),
+       L("The linear models are much weaker. The neural network is the only one better on attacks no "
+         "controller saw (28.6 % against 19.6 %) but weaker on everything else."),
+       P("6.3 Testbed result", "h2"),
+       P("XXS ran with FEVER's response, unchanged (fever-light), against FEVER itself on G2, Mimic and Aware, "
+         "with the final campaign's settings and three new seeds."),
+       *table([["Attack", "Detector", "Attackers' share", "Normal flows harmed", "New connections",
+                "First attacker block"],
+               ["G2", "FEVER", "4.11 %", "0.000 %", "97.3 %", "71 s"],
+               ["G2", "XXS", "4.04 %", "0.003 %", "97.9 %", "70 s"],
+               ["Mimic", "FEVER", "5.53 %", "0.043 %", "89.3 %", "88 s"],
+               ["Mimic", "XXS", "9.57 %", "0.027 %", "79.7 %", "111 s"],
+               ["Aware", "FEVER", "16.57 %", "0.397 %", "35.2 %", "99 s"],
+               ["Aware", "XXS", "12.52 %", "0.003 %", "41.9 %", "83 s"]],
+              [22, 24, 28, 32, 28, 32], "Table 7. FEVER's response with each detector (18 runs, seeds 4460-4462, "
+              "means over 3 seeds; block times from the start of the run)."),
+       L("<b>T1 not supported:</b> the attackers' share was within 2 points of FEVER's on G2 only. On Mimic it was "
+         "4.0 points higher; on Aware 4.0 points lower, which also falls outside the preregistered band."),
+       L("<b>T2 supported:</b> no normal host was blocked in any run, and harm was 0.011 % against FEVER's "
+         "0.147 %."),
+       L("All attackers were blocked in all 18 runs, and no run had to be repeated. Peak controller memory was "
+         "165-204 MB against 170-230 MB for FEVER."),
+       P("<b>What it means.</b> Training traffic can be cut by a factor of about 230 at a cost on Mimic, the "
+         "disguised attack, where the attackers held about 4 points more of the table and blocks came about "
+         "20 s later. FEVER's detector stays the default; XXS can be reported as a cheaper option.")]
+
+# ---------------------------------------------------------------- 7
+st += [PageBreak(), P("7. All studies at a glance", "h"),
        *table([["Study", "Question", "Answer"],
                ["Final campaign (532 runs)", "Does FEVER beat six LOFT defenses on seven attacks?",
                 "Yes on most: 25 of 33 tests; not against FTODefender on plain G2, not on Slow and EVX"],
@@ -215,11 +286,14 @@ st += [PageBreak(), P("5. All studies at a glance", "h"),
                ["Baselines closer to papers (99 runs)", "Were our baselines fair?", "Yes, conclusions unchanged; "
                 "DMS-BTT's numbers not reproduced"],
                ["Time to protection (18 runs)", "How soon are others protected?", "Training and load take "
-                "seconds; learning needs minutes of recorded attack"]],
-              [42, 56, 68], "Table 5. Studies and their answers.")]
+                "seconds; learning needs minutes of recorded attack"],
+               ["Controller memory (6 runs)", "Why does FEVER's controller use more memory?", "Two causes fixed; "
+                "now 5-15 MB above no defense, same decisions"],
+               ["Light detector", "Is a much lighter federated model enough?", "30 trees cut training traffic 230-fold; same on G2, worse on Mimic, better on Aware; no normal host blocked"]],
+              [42, 56, 68], "Table 8. Studies and their answers.")]
 
-# ---------------------------------------------------------------- 6
-st += [P("6. Weak points she may ask about", "h"),
+# ---------------------------------------------------------------- 8
+st += [P("8. Weak points she may ask about", "h"),
        L("<b>Slow is stopped by no method,</b> FEVER included, and EVX (an attacker that stays under FEVER's "
          "volume limit) keeps 17.7 % of the table."),
        L("<b>FTODefender beats FEVER on plain G2</b> (0.3 % against 4.8 %) in both forms; the paper-faithful "
@@ -232,21 +306,30 @@ st += [P("6. Weak points she may ask about", "h"),
        L("<b>A cheating controller can hide an attack only it has seen;</b> no check can catch this without a "
          "second controller that has seen it."),
        L("<b>The federated model is not identical to central training</b> (F1 86.8 % against 86.5 %, from where "
-         "the bin edges fall); the paper does not call it identical.")]
+         "the bin edges fall); the paper does not call it identical."),
+       L("<b>Six of the 17 features do almost as well</b> (F1 83.2 % against 86.8 %; on the testbed Mimic's "
+         "share 5.6 % against 5.4 %); the full set helps mainly on attacks no controller saw."),
+       L("<b>All traffic is real captures replayed on an emulated network</b> (Mininet, one laptop); the "
+         "attacks are generated by us, as in every LOFT paper. Nothing has run on a live network or hardware "
+         "switches."),
+       L("<b>We have not tested more than three controllers</b> with the current detector; an October "
+         "simulator study with the older averaged detector suggests more controllers help.")]
 
-# ---------------------------------------------------------------- 7
-st += [P("7. Where things are, and options for the next step", "h"),
+# ---------------------------------------------------------------- 9
+st += [P("9. Where things are, and options for the next step", "h"),
        L("<b>Paper:</b> 12 pages, IEEE format, with both new studies (Sections VI-B and VI-I); no venue chosen. "
-         "All results are committed with their preregistrations, and every run is kept."),
+         "The memory fix and the light detector are not in the paper yet. All results are committed with their "
+         "preregistrations, and every run is kept."),
        L("<b>Options to discuss:</b> add the LOFT papers not yet in related work (LOFTGuard, ALFO-Guard, DT-LRoD, "
-         "LRFTO-ADMS, MWD-CFM, NER-SAGE); time to protection with 6 and 9 controllers; a "
-         "packet-level monitor to compare with FTShield; a larger topology; a venue.")]
+         "LRFTO-ADMS, MWD-CFM, NER-SAGE); more controllers (6 and 9) with the current detector; "
+         "cutting training traffic further without losing exactness (sending only the smaller child's totals, "
+         "skipping empty bins); a packet-level monitor to compare with FTShield; a larger topology; a venue.")]
 
 # ---------------------------------------------------------------- cheat sheet
 st += [P("One sentence per likely question", "h"),
        *table([["Question", "Answer"],
-               ["What is new since last time?", "Two finished studies: fairer baselines, and how long until a "
-                "new attack is learned."],
+               ["What is new since last time?", "Fairer baselines, time to protection, a memory fix, and a "
+                "lighter detector."],
                ["Were the baselines fair?", "We rebuilt all six closer to their papers; FEVER still wins 15 of 18 "
                 "tests and no conclusion changed."],
                ["Why not reproduce DMS-BTT?", "We tried in its own setting and could not; even with no defense the "
@@ -260,9 +343,25 @@ st += [P("One sentence per likely question", "h"),
                 "themselves: Mimic share 13.0 % without, 4.0 % with."],
                ["Biggest remaining weakness?", "Slow and EVX are not stopped well, and a cheating controller can "
                 "hide an attack only it has seen."],
+               ["Why does FEVER use so much memory?", "It no longer does: two fixes cut about 70 MB; FEVER is now "
+                "5-15 MB above no defense, with the same decisions."],
+               ["Why lossless federated XGBoost?", "Controllers see different attacks; adding totals gives the same "
+                "model as pooled data, so each learns attacks seen only elsewhere. Trees suit 17 counter features, "
+                "sums can be masked, and the model runs in the controller with NumPy."],
+               ["Why not FedAvg like other papers?", "Averaging drifts when controllers see different attacks; in our "
+                "October study it fell behind pooled training as controllers were added."],
+               ["Isn't 2.6 GB of training traffic too much?", "A 30-tree version sends 11 MB instead of 2.6 GB; on the testbed it matched FEVER on G2, did worse on "
+                "Mimic and better on Aware. Exact ways to cut traffic further remain untested."],
+               ["Why these 17 features?", "They are what an OpenFlow controller can measure (packet and byte counts, "
+                "duration, source) shaped around how LOFT keeps rules alive; packet-level features need packet "
+                "capture."],
+               ["Is this real traffic?", "Real captures (univ2, bigFlows) replayed on Mininet with Open vSwitch and "
+                "Ryu; the attacks are generated, as in every LOFT paper."],
+               ["What about more controllers?", "Not yet tested with the current detector; exactness holds at any "
+                "number, traffic grows about in step with it."],
                ["What next?", "Related-work additions, more controllers, a packet-level monitor, or a venue; her "
                 "choice."]],
-              [50, 116], "Table 6. Quick answers.")]
+              [50, 116], "Table 9. Quick answers.")]
 
 doc = SimpleDocTemplate(OUT, pagesize=A4, leftMargin=22 * mm, rightMargin=22 * mm, topMargin=18 * mm,
                         bottomMargin=18 * mm, title="FEVER: Supervisor Briefing, 6 December 2026", author="")
