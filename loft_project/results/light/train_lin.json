@@ -1,0 +1,17 @@
+{
+ "LR": {
+  "train_seconds": 8.4,
+  "traffic_bytes": 124056,
+  "messages": 16
+ },
+ "NB": {
+  "train_seconds": 0.2,
+  "traffic_bytes": 1776,
+  "messages": 1
+ },
+ "NN": {
+  "train_seconds": 460.2,
+  "traffic_bytes": 5847336,
+  "messages": 401
+ }
+}

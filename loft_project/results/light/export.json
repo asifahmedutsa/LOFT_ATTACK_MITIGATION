@@ -1,0 +1,51 @@
+{
+ "F": {
+  "parity": 5.04862588568411e-07,
+  "file_bytes": 846963,
+  "load_mb": 4.6,
+  "score_mb": 9.21,
+  "score_ms": 261.4
+ },
+ "XS": {
+  "parity": 4.4576989544076184e-07,
+  "file_bytes": 98731,
+  "load_mb": 0.6,
+  "score_mb": 10.42,
+  "score_ms": 65.6
+ },
+ "XXS": {
+  "parity": 1.5268808861712557e-07,
+  "file_bytes": 15873,
+  "load_mb": 0.09,
+  "score_mb": 7.02,
+  "score_ms": 15.3
+ },
+ "RF": {
+  "parity": 1.4128068182017728e-07,
+  "file_bytes": 375074,
+  "load_mb": 2.11,
+  "score_mb": 9.17,
+  "score_ms": 46.7
+ },
+ "LR": {
+  "parity": 0.0,
+  "file_bytes": 1112,
+  "load_mb": 0.0,
+  "score_mb": 1.22,
+  "score_ms": 2.0
+ },
+ "NB": {
+  "parity": 0.0,
+  "file_bytes": 1510,
+  "load_mb": 0.0,
+  "score_mb": 1.89,
+  "score_ms": 3.3
+ },
+ "NN": {
+  "parity": 0.0,
+  "file_bytes": 13644,
+  "load_mb": 0.01,
+  "score_mb": 2.76,
+  "score_ms": 3.6
+ }
+}
