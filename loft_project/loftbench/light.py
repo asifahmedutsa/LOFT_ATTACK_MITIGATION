@@ -12,6 +12,7 @@ scores FEVER's detector: threshold at 0.1 % of C3's benign T1A validation rows, 
     PYTHONPATH=. ~/.venvs/fl/bin/python -m loftbench.light train_lin     # LR, NB, NN, federated and pooled
     PYTHONPATH=. ~/.venvs/fl/bin/python -m loftbench.light export        # controller files, parity, scoring cost
     PYTHONPATH=. ~/.venvs/fl/bin/python -m loftbench.light evaluate      # G0, G1, L1, L2, report
+    PYTHONPATH=. ~/.venvs/fl/bin/python -m loftbench.light testbed       # Part B: fever-light config
 
 Writes results/light/.
 """
@@ -366,6 +367,31 @@ def report(t, g0, g1):
     print("\n".join(L))
 
 
+def testbed():
+    """Part B: the controller's files for fever-light (the Part B model with FEVER's response, unchanged)."""
+    import pandas as pd
+    exp = "results/v21/exported"
+    k = json.load(open(f"{OUT}/outcome.json"))["part_b_model"]
+    assert k in TREES, f"{k}: fever-light reads a TreeJSON file"
+    f = "tb_xgb_light.json"
+    json.dump(json.load(open(f"{OUT}/export/{k}.json")), open(f"{exp}/{f}", "w"))
+    from .data import Dataset
+    from .models import threshold_at_fpr
+    from .realfl import BUDGET
+    from .tbfl import VAL
+    from .treejson import TreeJSON
+    r = _rows()
+    cal = Dataset.concat([r[("T1A", None, s)] for s in VAL])
+    tau = float(threshold_at_fpr(TreeJSON(f"{exp}/{f}").predict_proba(cal.X[cal.y == 0])[:, 1], BUDGET))
+    assert abs(tau - pd.read_csv(f"{OUT}/offline.csv", index_col=0).loc[k, "tau"]) < 1e-3, tau
+    cfg = dict(json.load(open(f"{exp}/ens_config_fl_ll.json")), xgb=[f], tau={"T1B": tau},
+               selected=f"Light federated XGBoost {k} (docs/light_prereg.md, Part B)")
+    json.dump(cfg, open(f"{exp}/ens_config_light.json", "w"), indent=1)
+    json.dump(dict(model=k, tau_T1B=tau, file=f), open(f"{OUT}/testbed_export.json", "w"), indent=1)
+    print(k, tau)
+
+
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
-    {"train_trees": train_trees, "train_lin": train_lin, "export": export, "evaluate": evaluate}[sys.argv[1]]()
+    {"train_trees": train_trees, "train_lin": train_lin, "export": export, "evaluate": evaluate,
+     "testbed": testbed}[sys.argv[1]]()

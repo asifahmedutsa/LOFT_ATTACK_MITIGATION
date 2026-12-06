@@ -96,7 +96,7 @@ def main():
                              "fever-fl-ll-noing", "fever-ll-local", "fever-ll-novol", "fever-noml", "ftmaster-pool", "ftop-pool", "ftodefender-pool", "flora-pool",
                              "dms-btt-pool", "dms-btt-h1", "dms-btt-h1-pool", "fever-s-r60", "fever-s-r80",
                              "fever-s-k2", "fever-s-k4", "fever-s-v125", "fever-s-v200", "fever-fl-ll-ka",
-                             "fever-fx-nosrc", "fever-fx-ddos", "fever-fl-pois", "ftmaster-pf", "ftop-pf",
+                             "fever-fx-nosrc", "fever-fx-ddos", "fever-fl-pois", "fever-light", "ftmaster-pf", "ftop-pf",
                              "ftodefender-pf", "flora-pf", "dms-btt-pf", "rdefender-pf",
                              "fever-ttp-M0", "fever-ttp-M30", "fever-ttp-M60", "fever-ttp-M120",
                              "fever-ttp-Mfull", "fever-ttp-swap"])
