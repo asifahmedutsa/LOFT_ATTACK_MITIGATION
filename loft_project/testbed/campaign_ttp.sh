@@ -11,7 +11,7 @@ set -u
 cd "$(dirname "$0")/.."
 grep -q "^Approved by the user" docs/ttp_prereg.md || { echo "docs/ttp_prereg.md is not approved"; exit 1; }
 grep -q '"G0": true' results/ttp/outcome.json || { echo "G0 did not pass; no testbed part"; exit 1; }
-grep -q "fever-ttp-swap" /usr/local/sbin/loft-testbed || { echo "loft-testbed does not know fever-ttp-swap; run install.sh"; exit 1; }
+grep -q "fever-ttp-(M0|M30|M60|M120|Mfull|swap)" /usr/local/sbin/loft-testbed || { echo "loft-testbed does not know fever-ttp-swap; run install.sh"; exit 1; }
 for m in M0 M30 M60 M120 Mfull; do
     [ -f results/v21/exported/ens_config_ttp_$m.json ] || { echo "ens_config_ttp_$m.json missing; run the export"; exit 1; }
 done
