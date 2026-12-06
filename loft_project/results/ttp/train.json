@@ -1,0 +1,38 @@
+{
+ "M0": {
+  "c1_rows": 202581,
+  "c1_mimic_attack_rows": 0,
+  "train_seconds": 33.3,
+  "wall_seconds": 64.5
+ },
+ "M15": {
+  "c1_rows": 202621,
+  "c1_mimic_attack_rows": 40,
+  "train_seconds": 32.5,
+  "wall_seconds": 63.8
+ },
+ "M30": {
+  "c1_rows": 203012,
+  "c1_mimic_attack_rows": 431,
+  "train_seconds": 30.3,
+  "wall_seconds": 61.6
+ },
+ "M60": {
+  "c1_rows": 205602,
+  "c1_mimic_attack_rows": 3021,
+  "train_seconds": 31.5,
+  "wall_seconds": 62.7
+ },
+ "M120": {
+  "c1_rows": 217432,
+  "c1_mimic_attack_rows": 14851,
+  "train_seconds": 31.5,
+  "wall_seconds": 62.8
+ },
+ "Mfull": {
+  "c1_rows": 363447,
+  "c1_mimic_attack_rows": 160866,
+  "train_seconds": 36.5,
+  "wall_seconds": 67.8
+ }
+}

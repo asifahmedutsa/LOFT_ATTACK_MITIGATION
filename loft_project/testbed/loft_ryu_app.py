@@ -92,6 +92,11 @@ SRC_BLOCK_PRIO = 20   # baselines' source blocks: above the per-flow rules, so t
 # eviction ratio k, or the volume limit as a multiple of the calibrated busiest benign host (1.5 in FEVER).
 SENS = {"fever-s-r60": ("rho", 0.6), "fever-s-r80": ("rho", 0.8), "fever-s-k2": ("k", 2.0),
         "fever-s-k4": ("k", 4.0), "fever-s-v125": ("vol_mult", 1.25), "fever-s-v200": ("vol_mult", 2.0)}
+# Time to protection (docs/ttp_prereg.md): fever-fl-ll with the detector trained on C1's first T
+# seconds of Mimic (loftbench.ttp export), and fever-ttp-swap, which starts with M0 and loads M60 at
+# 100 s of run time, keeping everything else.
+TTP = {f"fever-ttp-{m}": f"ens_config_ttp_{m}.json" for m in ("M0", "M30", "M60", "M120", "Mfull")}
+SWAP = {"fever-ttp-swap": ("ens_config_ttp_M0.json", "ens_config_ttp_M60.json", 100.0)}
 DEFENSES = ("none", "evict", "sift", "tableguard", "dualguard", "dms-btt", "portguard", "dualguard+portguard",
             "dualguard+floodguard", "ftmaster", "ftop", "flora", "rdefender", "dualguard+hold",
             "dualguard+portguard+hold", "dualguard+evict", "dualguard+fairevict",
@@ -99,7 +104,7 @@ DEFENSES = ("none", "evict", "sift", "tableguard", "dualguard", "dms-btt", "port
             "dualguard+fairevictq", "ensguard", "ensguard-v4lite", "ensguard-v5", "ensguard-v5-noml",
             "ftodefender", "ensguard-v6", "fever", "fever-fl", "fever-fl-bag", "fever-fl-ll", "fever-fl-ll-pg",
             "fever-fl-ll-noing", "fever-ll-local", "fever-ll-novol", "fever-noml", "ftmaster-pool", "ftop-pool", "ftodefender-pool", "flora-pool", "dms-btt-pool",
-            "dms-btt-h1", "dms-btt-h1-pool", "fever-fl-ll-ka", "fever-fx-nosrc", "fever-fx-ddos", "fever-fl-pois", "ftmaster-pf", "ftop-pf", "ftodefender-pf", "flora-pf", "dms-btt-pf", "rdefender-pf") + tuple(SENS)
+            "dms-btt-h1", "dms-btt-h1-pool", "fever-fl-ll-ka", "fever-fx-nosrc", "fever-fx-ddos", "fever-fl-pois", "ftmaster-pf", "ftop-pf", "ftodefender-pf", "flora-pf", "dms-btt-pf", "rdefender-pf") + tuple(SENS) + tuple(TTP) + tuple(SWAP)
 
 
 def ip2int(s):
@@ -197,7 +202,8 @@ def build_defense(name, model_dir, domain, model_path=None, switch=None):
     pg = cfg.get("portguard", {})
     if name in ("ensguard", "ensguard-v4lite", "ensguard-v5", "ensguard-v5-noml", "ensguard-v6", "fever", "fever-fl",
                 "fever-fl-bag", "fever-fl-ll", "fever-fl-ll-pg", "fever-fl-ll-noing", "fever-ll-local", "fever-ll-novol",
-                "fever-noml", "fever-fl-ll-ka", "fever-fx-nosrc", "fever-fx-ddos", "fever-fl-pois") or name in SENS:
+                "fever-noml", "fever-fl-ll-ka", "fever-fx-nosrc", "fever-fx-ddos", "fever-fl-pois") or name in SENS \
+            or name in TTP or name in SWAP:
         # Selected in the simulator (loftbench.evictblock, results/evictblock/selected.json):
         # PortGuard's knobs but mode "full", so detection and blocking run while it enforces.
         # ensguard-v4lite (docs/v4lite_plan.md, results/v4lite): CatBoost only and the floored
@@ -213,7 +219,8 @@ def build_defense(name, model_dir, domain, model_path=None, switch=None):
                  "fever-fl-ll-ka": "ens_config_fl_ll.json",
                  "fever-fx-nosrc": "ens_config_fx_nosrc.json", "fever-fx-ddos": "ens_config_fx_ddos.json",
                  "fever-fl-pois": "ens_config_fl_pois.json",
-                 **{n: "ens_config_fl_ll.json" for n in SENS}}[name]
+                 **{n: "ens_config_fl_ll.json" for n in SENS}, **TTP,
+                 **{n: v[0] for n, v in SWAP.items()}}[name]
         # fever-fl*: detectors trained on testbed rows (docs/testbed_training_plan.md): one-shot
         # CatBoost, Flower XGBoost bagging, lossless federated XGBoost; fever-fl-ll-pg: the last
         # inside PortGuard, as ensguard-v6 is v6 inside PortGuard; fever-fl-ll-noing: the last with
@@ -247,7 +254,8 @@ def build_defense(name, model_dir, domain, model_path=None, switch=None):
                         vol_x=vol_x,
                         permanent=bool(b.get("permanent", False)))
         if name in ("fever", "fever-fl", "fever-fl-bag", "fever-fl-ll", "fever-fl-ll-noing", "fever-ll-local",
-                    "fever-ll-novol", "fever-noml", "fever-fl-ll-ka", "fever-fx-nosrc", "fever-fx-ddos", "fever-fl-pois") or name in SENS:
+                    "fever-ll-novol", "fever-noml", "fever-fl-ll-ka", "fever-fx-nosrc", "fever-fx-ddos", "fever-fl-pois") or name in SENS \
+                or name in TTP or name in SWAP:
             # FEVER without PortGuard: in the v6 testbed runs the table reached 90 % (where PortGuard
             # acts) only in the poll where the volume rule blocked the attackers, so it was dropped.
             return eb
@@ -283,6 +291,13 @@ def build_defense(name, model_dir, domain, model_path=None, switch=None):
     return PortGuard(dg, name=name, **pg)
 
 
+def load_detector(cfile):
+    """The detector and T1B-style threshold of an exported FEVER config (fever-ttp-swap)."""
+    model_dir, domain = os.environ.get("LOFT_MODEL_DIR"), os.environ.get("LOFT_DOMAIN", "D1")
+    ec = json.load(open(os.path.join(model_dir, cfile)))
+    return EnsembleJSON(model_dir, ec), ec["tau"][domain]
+
+
 class Switch:
     """Per-switch state: flows, features, the defense and its drop rules, counters, log."""
 
@@ -305,6 +320,8 @@ class Switch:
                             "flow_port": self.port_of, "n_ports": N_PORTS, "flow_dst": self.dst_of,
                             "flow_sport": self.sport_of, "flow_dport": self.dport_of})
         self.admit = getattr(self.defense, "admit_filter", None)
+        # fever-ttp-swap: (config to load, run time) until it is loaded.
+        self.swap = SWAP.get(ctl.defense_name, (None, None, None))[1:] if ctl.defense_name in SWAP else None
         self.pg = self.defense if isinstance(self.defense, PortGuard) else None
         # ensguard: the evict-block layer inside PortGuard; its blocked hosts get drop rules.
         # fever, fever-fl*: the evict-block layer alone (no PortGuard), with the same drop rules.
@@ -742,6 +759,15 @@ class LoftController(app_manager.RyuApp):
                     p = S.dp.ofproto_parser
                     S.dp.send_msg(p.OFPFlowStatsRequest(S.dp, match=p.OFPMatch(eth_type=0x0800)))
 
+    def _load_model(self, S, cfile, t):
+        """fever-ttp-swap: replace the switch's detector and threshold; entry histories, evictions
+        and blocks stay. The event log records the run time and the load time in ms."""
+        t1 = time.perf_counter()
+        S.defense.model, S.defense.tau = load_detector(cfile)
+        ms = 1000 * (time.perf_counter() - t1)
+        S.swap = None
+        self.fw.writerow([round(t, 3), "model_load", cfile, round(ms, 1), "", "", "", S.name])
+
     @set_ev_cls(ofp_event.EventOFPFlowStatsReply, MAIN_DISPATCHER)
     def stats(self, ev):
         S = self.sw.get(ev.msg.datapath.id)
@@ -754,6 +780,8 @@ class LoftController(app_manager.RyuApp):
             return
         body, S._parts = S._parts, []
         t = time.time() - self.t0
+        if S.swap is not None and t >= S.swap[1]:
+            self._load_model(S, S.swap[0], t)
         t_start = time.perf_counter()
         fids, pk, by, inst = [], [], [], []
         for s in body:
