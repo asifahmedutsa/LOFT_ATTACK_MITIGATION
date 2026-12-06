@@ -14,6 +14,7 @@ import numpy as np
 class TreeJSON:
     """kind "xgb": P(1) = sigmoid(base_margin + sum of leaves), split goes left when x < thr.
     kind "rf": P = mean over trees of the leaf class fractions, split goes left when x <= thr."""
+    PAIRS = 150_000                                   # (row, tree) pairs scored at once: 500 rows of 300 trees
 
     def __init__(self, path_or_dict):
         m = path_or_dict if isinstance(path_or_dict, dict) else json.load(open(path_or_dict))
@@ -54,6 +55,11 @@ class TreeJSON:
     def predict_proba(self, X):
         if len(X) == 0:
             return np.zeros((0, 2))
+        # _leaves holds one entry per (row, tree) pair; scoring a whole table at once took 67 MB for 3,500
+        # rows and 300 trees, so rows go in chunks of at most PAIRS pairs (same scores)
+        step = max(1, self.PAIRS // len(self.roots))
+        if len(X) > step:
+            return np.concatenate([self.predict_proba(X[i:i + step]) for i in range(0, len(X), step)])
         v = self.val[self._leaves(X)]
         if self.kind == "xgb":
             p = 1.0 / (1.0 + np.exp(-(self.base + v.sum(1))))

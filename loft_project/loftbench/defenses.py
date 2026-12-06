@@ -404,6 +404,22 @@ class PortGuard(Defense):
         return dels, dems
 
 
+def _grow(obj, fids, fills):
+    """Extend obj's per-flow arrays (name: fill value) to cover the flow ids in fids. The testbed numbers
+    flows up to 2^20; allocating every slot at reset took about 24 MB per switch for arrays that only the
+    flows seen so far use."""
+    need = int(fids.max()) + 1 if len(fids) else 0
+    a0 = getattr(obj, next(iter(fills)))
+    if need <= len(a0):
+        return
+    n = max(need, 2 * len(a0))
+    for k, fill in fills.items():
+        a = getattr(obj, k)
+        b = np.full(n, fill, a.dtype)
+        b[:len(a)] = a
+        setattr(obj, k, b)
+
+
 class EvictBlock(Defense):
     """Detect, evict, block (loftbench.evictblock, where the rule and its selection are
     documented). Every poll while the table is >= rho full, or a released host is on probation:
@@ -452,7 +468,7 @@ class EvictBlock(Defense):
         self.share_max = np.zeros(n_ports)   # diagnostics: highest windowed share per host
         self.ev_max = np.zeros(n_ports)      # diagnostics: most evictions in a window per host
         self.seen = np.zeros(n_ports, bool)  # hosts that have held an entry
-        nf = len(self.port)
+        nf = min(len(self.port), 1024)       # grown by _grow as flows appear
         self._pk, self._by = np.full(nf, -1, np.int64), np.full(nf, -1, np.int64)
         self._it, self._sc = np.full(nf, np.nan), np.zeros(nf)
 
@@ -472,6 +488,7 @@ class EvictBlock(Defense):
         elif self.score_changed_only and "pkts" in obs:
             X = obs["X"] if self.feature_idx is None else obs["X"][:, self.feature_idx]
             pk, by, it = (np.asarray(obs[k]) for k in ("pkts", "bytes", "install_t"))
+            _grow(self, fids, {"_pk": -1, "_by": -1, "_it": np.nan, "_sc": 0.0})
             ch = (self._pk[fids] != pk) | (self._by[fids] != by) | ~(self._it[fids] == it)
             if ch.any():
                 self._sc[fids[ch]] = self.model.predict_proba(X[ch])
@@ -541,7 +558,7 @@ class KeepAliveBlock(EvictBlock):
 
     def reset(self, ctx):
         super().reset(ctx)
-        nf = len(self.port)
+        nf = min(len(self.port), 1024)       # grown by _grow as flows appear
         self.ka_pk = np.full(nf, -1, np.int64)
         self.ka_it = np.full(nf, np.nan)
         self.ka_last = np.full(nf, -np.inf)       # time of the flow's last packet seen
@@ -551,6 +568,7 @@ class KeepAliveBlock(EvictBlock):
         self.crowd_events = []                    # (t, port, K_h, rule)
 
     def _keepalive(self, t, fids, pk, it):
+        _grow(self, fids, {"ka_pk": -1, "ka_it": np.nan, "ka_last": -np.inf})
         new = ~(self.ka_it[fids] == it)
         d = np.where(new, pk, pk - self.ka_pk[fids])
         hit = new | (d > 0)
