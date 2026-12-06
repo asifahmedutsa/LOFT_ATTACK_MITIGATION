@@ -1,0 +1,22 @@
+\begin{table}[t]
+\centering
+\caption{Feature sets of the federated detector, offline on the T1B test recordings (\%).}
+\label{tab:features}
+\footnotesize
+\setlength{\tabcolsep}{2pt}
+\begin{tabular}{lrrrrrr}
+\toprule
+& & & \multicolumn{2}{c}{Recall, attacks seen by} & & False \\
+\cmidrule(lr){4-5}
+Features & No. & F1 & other ctrl. & no one & Mimic & alarms \\
+\midrule
+All (FEVER) & 17 & 86.8 & 90.5 & 19.6 & 60.9 & 0.72 \\
+Entry only & 11 & 83.4 & 88.4 & 7.5 & 62.3 & 0.08 \\
+No source & 14 & 83.9 & 86.8 & 8.8 & 46.7 & 0.25 \\
+No table & 14 & 86.7 & 95.9 & 6.8 & 84.1 & 0.14 \\
+No entry & 6 & 81.1 & 69.0 & 43.7 & 72.6 & 0.73 \\
+Source only & 3 & 64.9 & 43.4 & 35.4 & 37.2 & 0.12 \\
+DDoS flow features & 6 & 83.2 & 87.6 & 10.2 & 61.1 & 0.14 \\
+\bottomrule
+\end{tabular}
+\end{table}

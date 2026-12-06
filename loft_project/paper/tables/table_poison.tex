@@ -1,0 +1,17 @@
+\begin{table}[t]
+\centering
+\caption{A malicious controller (C1) in federated training, offline on the T1B test recordings (\%), with the bound check (D1) and the validation veto (D2).}
+\label{tab:poison}
+\footnotesize
+\setlength{\tabcolsep}{2pt}
+\begin{tabular}{lrrrcc}
+\toprule
+C1's behaviour & F1 & Mimic & False alarms & D1 flags C1 & Vetoed by \\
+\midrule
+Honest & 86.8 & 60.4 & 0.71 & no & none \\
+Labels Mimic benign & 78.4 & 0.1 & 0.54 & no & none \\
+Flips all labels & 73.6 & 0.1 & 4.44 & no & C2 \\
+Sends $-10G$, $10H$ & 0.0 & 0.0 & 0.00 & tree 1 & C2, C3 \\
+\bottomrule
+\end{tabular}
+\end{table}

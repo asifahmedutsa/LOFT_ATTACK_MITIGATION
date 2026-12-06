@@ -249,7 +249,7 @@ new flows per burst, the gap between bursts, the packet sizes, and whether it us
 pool of addresses or spoofed sources. One variant (EVX) also knows FEVER's volume limit. Switches and
 controllers are trusted. Each controller manages its own network and keeps its traffic recordings
 private; the controllers and the aggregator follow the training protocol but may inspect what they
-receive.
+receive. Section~\ref{sec:poison} examines a controller that does not follow the protocol.
 
 \subsection{Overview}
 
@@ -287,7 +287,8 @@ last interval, and the share of them that carry few packets. Three describe the 
 the installation rate and the mean packet interval over all entries. Counts, durations and rates enter
 as $\log(1 + x)$, so that the features of a slow attack flow and of a large benign flow lie on a similar
 scale. The source features let the detector see that a host keeps many entries with one or two packets
-each, which is the signature of the attack even when each entry looks benign by itself.
+each. Section~\ref{sec:features-study} measures what each group adds; most of the detector's split gain
+comes from the entry features.
 
 \subsection{Lossless federated training}
 
@@ -553,6 +554,50 @@ on the attacks C3 saw, all reach about 99.8\,\% (Table~\ref{tab:detect}). FEVER'
 0.79\,\%, exceed the 0.1\,\% its threshold was set for, because the threshold was calibrated on another
 capture. Nevertheless, FEVER did not block any benign host in these runs.
 
+\subsection{Which features the detector needs}
+\label{sec:features-study}
+
+\input{tables/table_features}
+
+In a preregistered study we trained the federated detector on six subsets of its 17 features
+(Table~\ref{tab:features}). One subset holds the six flow features of a low-rate DDoS detector
+\cite{ali2023lrddos} that a controller can compute from flow statistics. We had expected that removing
+the source features would lower the F1 by at least 3 points and that the DDoS features would lower it
+by at least 5 points and the Mimic recall by at least 20. Neither was supported: the F1 fell by 2.9
+and 3.6 points, and the DDoS features detected Mimic as well as the full set (61.1\,\% against
+60.9\,\%). The full set mainly gains on the attacks no controller saw (19.6\,\% against 8.8\,\% and
+10.2\,\%), at more false alarms (0.72\,\% against 0.25\,\% and 0.14\,\%). Most of the split gain comes
+from the entry features (82.8\,\%), and the mean gap between packets alone gives 57\,\%. On the testbed
+(27 runs, seeds 4420--4422), FEVER's response with the DDoS-feature detector left a Mimic occupancy of
+5.6\,\% against 5.4\,\% with the full set, so our third hypothesis, a difference of at least 3 points,
+was not supported either. Without the source features the occupancy was 7.6\,\% and the detector
+evicted 4.1 benign entries per minute against 0.8. Under G2, Mimic and Aware every detector led to the
+block of every attacker and of no benign host. The response therefore depends less on the exact
+features than on the blocking, which acts once enough entries of a host are evicted.
+
+\subsection{A malicious controller in training}
+\label{sec:poison}
+
+\input{tables/table_poison}
+
+The threat model trusts the controllers. In a further preregistered study, C1 was malicious during
+training (Table~\ref{tab:poison}), with masks off so that the aggregator could check the sums. We
+tested two defenses. In the bound check (D1), each controller also sends the number of its rows in each
+bin; since $|g| < 1$ and $0 < h \le 0.25$ for every row, the aggregator rejects sums outside these
+bounds or inconsistent across features. In the validation veto (D2), each honest controller compares the
+shared model with a model trained on its own rows and rejects the shared model if its recall on its own
+attacks is more than 5 points lower. Scaled sums ($-10G$, $10H$) failed the bound check in the first
+tree; excluding C1 left a model of C2 and C3 alone, which, without C1's rows, also missed Mimic
+(0.2\,\%). Flipping all of C1's
+labels passed the bound check, but C2 vetoed the model. Labelling only its Mimic rows benign passed both:
+Mimic recall fell from 60.4\,\% to 0.1\,\% while every attack the honest controllers had seen stayed
+detected. Neither defense can notice this, since only C1 holds Mimic rows and its sums stay within the
+bounds. On the testbed (6 runs), the poisoned detector left the Mimic attackers 15.0\,\% of the table
+against 4.6\,\%, blocked the first attacker at 141\,s instead of 78\,s, and kept 59.7\,\% of new
+connections working instead of 99.0\,\%; the eviction rule still blocked all attackers. The bound check
+needs each controller's sums in the clear, so it cannot run under the masks of
+Section~\ref{sec:secagg} as built.
+
 \subsection{Secure aggregation and a federated threshold}
 \label{sec:secagg}
 
@@ -582,7 +627,9 @@ and some gaps remain, such as FloRa's payload features and rDefender's deletion 
 attacker, and a per-host rule cannot tell them apart by volume alone. The keep-alive condition stopped
 these blocks, but it was tested with three seeds, and it never blocks an attacker that opens new flows instead of
 refreshing old ones; deleting idle entries left such an attacker about a third of the share it held
-without a defense, where FEVER blocked it. Finally, no method defends against
+without a defense, where FEVER blocked it. A malicious controller can hide an
+attack that only it has recorded, and neither the bound check nor the validation veto notices, since no
+honest controller holds rows of that attack. Finally, no method defends against
 Slow, whose spoofed sources spread its entries over many addresses, and EVX shows that two attackers who
 know the volume limit can evade it; with four or more, the eviction rule blocked most of them.
 
