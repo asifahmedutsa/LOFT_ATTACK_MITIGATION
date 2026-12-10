@@ -1,0 +1,58 @@
+{
+ "name": "att_isolate_h0",
+ "controllers": 3,
+ "regions": 0,
+ "qbits": 8,
+ "subtraction": true,
+ "used_bins": true,
+ "graph": "auto",
+ "drop": "",
+ "init": "",
+ "hardened": false,
+ "attack": "isolate@2",
+ "trees": 0,
+ "seconds": 3.0,
+ "model_sha256": null,
+ "max_controller_sent": null,
+ "max_controller_received": null,
+ "max_mask_seconds": null,
+ "detections": [],
+ "parties": [
+  {
+   "client": "aggregator",
+   "aborted": "attack test finished",
+   "data_messages": 4,
+   "rounds": 6,
+   "drops": [],
+   "attack": {
+    "sent_at_message": 2,
+    "checked_message": 3,
+    "controller0_vector": "received",
+    "relative_spread": 0.0,
+    "recovered": true,
+    "first_total": -5930544.0
+   }
+  },
+  {
+   "client": "C1",
+   "rank": 0,
+   "stopped": "aggregator closed the connection"
+  },
+  {
+   "client": "C2",
+   "rank": 1,
+   "stopped": "aggregator closed the connection"
+  },
+  {
+   "client": "C3",
+   "rank": 2,
+   "stopped": "aggregator closed the connection"
+  }
+ ],
+ "exit_codes": [
+  4,
+  4,
+  4,
+  0
+ ]
+}

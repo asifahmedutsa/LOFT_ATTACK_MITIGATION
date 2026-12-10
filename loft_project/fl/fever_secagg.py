@@ -19,6 +19,25 @@ loss, 300 trees, depth 6, eta 0.1, lambda 1, min_child_weight 1, 256 bins), chan
 - Used bins only: every feature sends its own number of bins (fixed by the shared cuts), not 256.
 - Split-only replies: the aggregator chooses the splits and leaf values and returns only those.
 
+Hardened protocol (FSA_HARDEN=1, 11 December 2026), for an aggregator that may deviate from the protocol:
+
+- Signed keys: every controller holds a long-term Ed25519 key whose public half all controllers know
+  (installed at setup, not sent by the aggregator) and signs its X25519 public key; a controller stops if a
+  neighbour's key does not verify. Each controller computes the neighbour graph itself from the public seed.
+- No mask material is ever revealed: when a controller drops out, the message is discarded and the
+  current phase (bin counts, base score or tree) is repeated by the others, masking with fresh message
+  numbers. The aggregator therefore never rebuilds a key and cannot unmask any earlier message of the
+  dropped controller (in the default protocol it can). Bonawitz's self masks only guard the revealed
+  pair keys, so they are not needed here. There are no Shamir shares.
+- Consistency check: every reply carries the list of live controllers; each controller signs a hash chain
+  of all replies it received and goes on only when every live controller signed the same chain (Bonawitz
+  et al.'s consistency round, applied to every reply). This stops an aggregator that sends different split
+  decisions or live lists to different controllers (Pasquini et al., CCS 2022). A controller also stops
+  when fewer than a majority of controllers stay live or the live controllers' graph is not connected,
+  since a sum over a small group would be revealed. Any failure stops training (fail closed).
+- FSA_ATTACK isolate@M, inconsistent@M or keyswap makes the aggregator deviate (tests); with FSA_HARDEN=0
+  the same attacks show what the default protocol gives away.
+
 Options (environment): FSA_N controllers (3 or a multiple of 3: each of C1-C3 split into equal random
 parts), FSA_REGIONS regional aggregators between the controllers and the top aggregator (masks span all
 controllers, so regional sums stay masked), FSA_QBITS b (gradients and hessians rounded stochastically to
@@ -55,6 +74,11 @@ SUB = os.environ.get("FSA_SUB", "1") == "1"
 USED = os.environ.get("FSA_USED", "1") == "1"
 GRAPH = os.environ.get("FSA_GRAPH", "auto")
 SEED = int(os.environ.get("FSA_SEED", "0"))
+HARDEN = os.environ.get("FSA_HARDEN", "0") == "1"
+ATTACK = os.environ.get("FSA_ATTACK", "")
+ATTACK_KIND, ATTACK_AT = (ATTACK.split("@") + ["2"])[:2] if ATTACK else ("", "-1")
+ATTACK_AT = int(ATTACK_AT)
+T_MIN = N // 2 + 1                                       # fewest live controllers a sum may cover
 PARAMS = dict(eta=0.1, max_depth=6, reg_lambda=1.0, min_child_weight=1.0, max_bin=256)
 AUTH = b"fever-secagg"
 SCALE = 2.0 ** 40
@@ -104,6 +128,25 @@ def graph(n):
         p = where[i]
         nb.append(sorted({int(perm[(p + s) % n]) for s in range(-k // 2, k // 2 + 1) if s}))
     return nb
+
+
+def safe(live, nbrs):
+    """A sum over the live controllers reveals nothing smaller: a majority is live and the graph of live
+    neighbours is connected (otherwise each part's masks cancel on their own)."""
+    live = set(live)
+    if len(live) < T_MIN:
+        return False
+    seen, todo = set(), [min(live)]
+    while todo:
+        i = todo.pop()
+        if i not in seen:
+            seen.add(i)
+            todo += [j for j in nbrs[i] if j in live]
+    return seen == live
+
+
+class Abort(Exception):
+    pass
 
 
 # ---- fixed point, keys and masks ----
@@ -179,13 +222,32 @@ class Link:
     def get(self):
         b = self.c.recv_bytes()
         self.recv += len(b)
+        self.last = b
         return pickle.loads(b)
 
 
 # ---- controller ----
 
-def controller(name, rank, path, address, q):
+def controller(name, rank, path, address, q, sign_sk=None, roster=None):
+    """roster: every controller's Ed25519 public key, installed at setup (used when HARDEN)."""
+    try:
+        _controller(name, rank, path, address, q, sign_sk, roster)
+    except Abort as e:
+        q.put(dict(client=name, rank=rank, detected=str(e)))
+        q.close()
+        q.join_thread()
+        os._exit(3)
+    except (EOFError, OSError):
+        q.put(dict(client=name, rank=rank, stopped="aggregator closed the connection"))
+        q.close()
+        q.join_thread()
+        os._exit(4)
+
+
+def _controller(name, rank, path, address, q, sign_sk, roster):
     from multiprocessing.connection import Client
+    from cryptography.exceptions import InvalidSignature
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
     from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
     from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
     z = np.load(path)
@@ -195,26 +257,45 @@ def controller(name, rank, path, address, q):
     sk = X25519PrivateKey.generate()
     from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
     pub = sk.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
-    up.send(("HELLO", rank, pub))
+
+    def verify(j, sig, data):
+        try:
+            Ed25519PublicKey.from_public_bytes(roster[j]).verify(sig, data)
+            return True
+        except (InvalidSignature, TypeError, ValueError):
+            return False
+
+    hello = b"fever-hello" + rank.to_bytes(4, "big") + pub
+    up.send(("HELLO", rank, pub, sign_sk.sign(hello) if HARDEN else None))
     setup = up.get()                                    # publics, neighbours, threshold
-    pubs, nbrs, t = setup["publics"], setup["nbrs"][rank], setup["t"]
+    pubs = setup["publics"]
+    if HARDEN:
+        nbr_all = graph(N)                              # from the public seed, not from the aggregator
+        nbrs = nbr_all[rank]
+        for j in nbrs:
+            if not verify(j, setup["sigs"][j], b"fever-hello" + j.to_bytes(4, "big") + pubs[j]):
+                raise Abort(f"public key of controller {j} not signed by it")
+    else:
+        nbrs, t = setup["nbrs"][rank], setup["t"]
     keys, skeys = {}, {}
     for j in nbrs:
         keys[j], skeys[j] = pair_keys(sk, pubs[j])
-    secret = int.from_bytes(raw(sk), "big")
-    shares = shamir_split(secret, [j + 1 for j in nbrs], t)
-    ct = {j: ChaCha20Poly1305(skeys[j]).encrypt(bytes(12), shares[j + 1].to_bytes(66, "big"), bytes([rank % 256]))
-          for j in nbrs}
-    up.send(("SHARES", rank, ct))
-    got = up.get()["shares"]                            # owner -> ciphertext of my share of its key
-    held = {o: int.from_bytes(ChaCha20Poly1305(skeys[o]).decrypt(bytes(12), c, bytes([o % 256])), "big")
-            for o, c in got.items()}
+    if not HARDEN:
+        secret = int.from_bytes(raw(sk), "big")
+        shares = shamir_split(secret, [j + 1 for j in nbrs], t)
+        ct = {j: ChaCha20Poly1305(skeys[j]).encrypt(bytes(12), shares[j + 1].to_bytes(66, "big"),
+                                                    bytes([rank % 256])) for j in nbrs}
+        up.send(("SHARES", rank, ct))
+        got = up.get()["shares"]                        # owner -> ciphertext of my share of its key
+        held = {o: int.from_bytes(ChaCha20Poly1305(skeys[o]).decrypt(bytes(12), c, bytes([o % 256])), "big")
+                for o, c in got.items()}
     drop_at = int(DROP.split("@")[1]) if DROP and DROP.split("@")[0] == name else None
     rng = np.random.default_rng([SEED, rank])
-    st = dict(msg=0, mask_s=0.0, rounds=0)
+    st = dict(msg=0, mask_s=0.0, rounds=0, replies=0, chain=hashlib.sha256(up.last).digest(), live=set(range(N)))
 
     def agg(v):
-        """Send one masked vector; answer recovery requests; return the aggregator's reply."""
+        """Send one masked vector; answer recovery requests (default protocol) or check that every live
+        controller got the same reply (hardened); return the aggregator's reply."""
         if drop_at is not None and st["msg"] >= drop_at:
             os._exit(0)                                 # this controller leaves before sending
         t0 = time.time()
@@ -225,6 +306,26 @@ def controller(name, rank, path, address, q):
         st["rounds"] += 1
         while True:
             r = up.get()
+            if HARDEN:
+                st["chain"] = hashlib.sha256(st["chain"] + up.last).digest()
+                st["replies"] += 1
+                signed = st["replies"].to_bytes(8, "big") + st["chain"]
+                up.send(("SIG", rank, sign_sk.sign(signed)))
+                sigs = up.get()["sigs"]
+                st["rounds"] += 1
+                live = set(r["live"])
+                if not live <= st["live"] or rank not in live:
+                    raise Abort(f"reply {st['replies']}: live list adds controllers or leaves this one out")
+                bad = [j for j in sorted(live) if j not in sigs or not verify(j, sigs[j], signed)]
+                if bad:
+                    raise Abort(f"reply {st['replies']}: controllers {bad} did not sign the same replies")
+                if not safe(live, nbr_all):
+                    raise Abort(f"reply {st['replies']}: {len(live)} live controllers, a sum would reveal too much")
+                st["live"] = live
+                for d in list(keys):
+                    if d not in live:
+                        keys.pop(d)
+                return r
             if "recover" in r:                          # shares of the dropped controllers' keys
                 up.send(("REC", rank, {d: held[d] for d in r["recover"] if d in held}))
                 st["rounds"] += 1
@@ -237,6 +338,8 @@ def controller(name, rank, path, address, q):
     C = cells(X)
     counts = np.stack([np.bincount(C[:, j], minlength=CELLS) for j in range(D)])
     r = agg(encode(counts.ravel()))
+    while r.get("restart"):                             # hardened: a controller dropped, send again
+        r = agg(encode(counts.ravel()))
     bounds = [np.asarray(b, np.int16) for b in r["bounds"]]
     nbin = [len(b) + 1 for b in bounds] if USED else [PARAMS["max_bin"]] * D
     off = np.concatenate([[0], np.cumsum(nbin)[:-1]]).astype(np.int64)
@@ -244,7 +347,9 @@ def controller(name, rank, path, address, q):
     bins = np.stack([np.searchsorted(bounds[j], C[:, j], side="right") for j in range(D)], 1)
     base_idx = off[None, :] + bins
     r = agg(encode(np.array([y.sum(), float(n)])))
-    margin = (predict_margin(json.load(open(INIT)), X) if INIT else np.full(n, r["base_margin"]))
+    while r.get("restart"):
+        r = agg(encode(np.array([y.sum(), float(n)])))
+    margin =(predict_margin(json.load(open(INIT)), X) if INIT else np.full(n, r["base_margin"]))
     trees = 0
     while trees < TREES:
         p = 1.0 / (1.0 + np.exp(-margin))
@@ -301,7 +406,7 @@ def controller(name, rank, path, address, q):
     up.get()
     q.put(dict(client=name, rank=rank, rows=int(n), seconds=round(time.time() - t0, 1),
                mask_seconds=round(st["mask_s"], 2), data_messages=st["msg"], rounds=st["rounds"],
-               sent=up.sent, received=up.recv, neighbours=len(nbrs)))
+               sent=up.sent, received=up.recv, neighbours=len(nbrs), checked_replies=st["replies"]))
 
 
 # ---- regional aggregator: sums its controllers' masked vectors, relays everything else ----
@@ -373,6 +478,7 @@ class Children:
                 self.ctrl[m[1]] = lk
                 self.hello[m[1]] = m
         self.live = set(range(n))
+        self.indiv = {}
 
     def reply(self, obj, per=None):
         """Send obj to every live controller, or per[i] to controller i."""
@@ -400,6 +506,7 @@ class Children:
                     d.update(p[1])
                 out = ("C", d, missing)
         else:
+            self.indiv = {}
             msgs, missing = {}, []
             for i in sorted(self.live):
                 try:
@@ -412,6 +519,8 @@ class Children:
                 tot = np.zeros(len(vs[0][2]) // dt.itemsize, dt)
                 for m in vs:
                     tot = tot + np.frombuffer(m[2], dt)
+                # kept for the attack tests: what an aggregator holds besides the sum
+                self.indiv = {i: np.frombuffer(m[2], dt) for i, m in msgs.items() if m[0] == "V"}
                 out = ("V", tot, missing)
             else:
                 out = ("C", msgs, missing)
@@ -424,31 +533,167 @@ class Children:
 
 
 def aggregator(listener, n, members, out, q):
+    st = dict(msg=0, rounds=2, recover_s=0.0, drops=[], checks=[], attack={})
+    try:
+        _aggregator(listener, n, members, out, q, st)
+    except (Abort, EOFError, OSError) as e:
+        q.put(dict(client="aggregator", aborted=str(e) or type(e).__name__, data_messages=st["msg"],
+                   rounds=st["rounds"], drops=st["drops"], attack=st["attack"]))
+
+
+def _aggregator(listener, n, members, out, q, st):
     from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
+    from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
+    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
     ch = Children(listener, n, REGIONS, members)
     hello = ch.hello
     pubs = [hello[i][2] for i in range(n)]
+    sigs = [hello[i][3] for i in range(n)]
     nbrs = graph(n)
     k = max(len(x) for x in nbrs)
     t = k // 2 + 1
-    ch.reply(dict(publics=pubs, nbrs=nbrs, t=t))
-    _, sh, _ = ch.gather()                             # every controller's encrypted shares, routed
-    per = {i: {"shares": {}} for i in range(n)}
-    for o, m in sh.items():
-        for j, c in m[2].items():
-            per[j]["shares"][o] = c
-    ch.reply(None, per)
-
-    st = dict(msg=0, rounds=2, recover_s=0.0, drops=[], checks=[])
+    setup = dict(publics=pubs, sigs=sigs, nbrs=nbrs, t=t)
+    if ATTACK_KIND == "keyswap":
+        # man in the middle: controller 0 gets the attacker's key in place of every neighbour's, and its
+        # neighbours get the attacker's key in place of controller 0's (the signatures stay the real ones)
+        ska = X25519PrivateKey.generate()
+        puba = ska.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+        per = {}
+        for i in range(n):
+            p = list(pubs)
+            if i == 0:
+                p = [puba if j in nbrs[0] else p[j] for j in range(n)]
+            elif 0 in nbrs[i]:
+                p[0] = puba
+            per[i] = dict(setup, publics=p)
+        ch.reply(None, per)
+    else:
+        ch.reply(setup)
+    if not HARDEN:
+        _, sh, _ = ch.gather()                         # every controller's encrypted shares, routed
+        per = {i: {"shares": {}} for i in range(n)}
+        for o, m in sh.items():
+            for j, c in m[2].items():
+                if ATTACK_KIND == "keyswap" and 0 in (o, j):
+                    # re-encrypt under the key the receiver expects, so the swap goes unnoticed
+                    a, b = (o, j)
+                    k_in = pair_keys(ska, pubs[a])[1]
+                    k_out = pair_keys(ska, pubs[b])[1]
+                    c = ChaCha20Poly1305(k_out).encrypt(
+                        bytes(12), ChaCha20Poly1305(k_in).decrypt(bytes(12), c, bytes([o % 256])), bytes([o % 256]))
+                per[j]["shares"][o] = c
+        ch.reply(None, per)
     dropped = set()
 
+    def answer(obj):
+        """Reply to every live controller; hardened: with the live list, then forward everyone's signature
+        of the reply chain. FSA_ATTACK changes controller 0's reply after data message ATTACK_AT."""
+        obj = dict(obj, live=sorted(ch.live)) if HARDEN else obj
+        per = None
+        if ATTACK_KIND in ("isolate", "inconsistent") and st["msg"] - 1 == ATTACK_AT:
+            per = {i: obj for i in ch.live}
+            others = sorted(ch.live - {0})
+            if ATTACK_KIND == "isolate":
+                # controller 0 is told that everyone else dropped and must send this level again
+                per[0] = dict(obj, restart=True, live=[0]) if HARDEN else dict(obj, restart=True, drop=others)
+                for i in others:
+                    per[i] = dict(obj, restart=True) if HARDEN else dict(obj, restart=True, drop=[])
+            else:
+                # Pasquini et al.: at the first split node every controller but 0 is told to send all its rows
+                # right, so the left child's summed histogram is controller 0's alone
+                lv = list(obj["level"])
+                a = next(i for i, d in enumerate(lv) if d[0] == "S")
+                _, f, cb, small_left, wl, wr = lv[a]
+                lv[a] = ("S", f, 0 if small_left else CELLS, small_left, wl, wr)
+                for i in others:
+                    per[i] = dict(obj, level=lv)
+                st["attack"]["node"] = dict(index=a, feature=f, cell=cb, small_left=small_left)
+            st["attack"]["sent_at_message"] = st["msg"] - 1
+        ch.reply(obj, per)
+        if HARDEN:
+            _, sg, missing = ch.gather()
+            st["rounds"] += 1
+            if missing:
+                raise Abort(f"controllers {missing} stopped during the consistency check")
+            ch.reply({"sigs": {i: m[2] for i, m in sg.items()}})
+
+    def truth_small_child(node):
+        """Test only: controller 0's own histogram of the attacked node's smaller child, from its data file
+        (tree 0, root), to compare with what the aggregator received."""
+        z = np.load(split_data(N)[names(N)[0]])
+        X0, y0 = z["X"], z["y"].astype(np.float64)
+        C0 = cells(X0)
+        bins = np.stack([np.searchsorted(bounds_box[0][j], C0[:, j], side="right") for j in range(D)], 1)
+        p = 1.0 / (1.0 + np.exp(-np.full(len(y0), base_box[0])))
+        g, h = p - y0, np.maximum(p * (1 - p), 1e-16)
+        if QBITS:
+            rng = np.random.default_rng([SEED, 0])
+            g = np.floor(g * SG + rng.random(len(y0)))
+            h = np.floor(h * SH + rng.random(len(y0)))
+        rows = C0[:, node["feature"]] < node["cell"]
+        rows = rows if node["small_left"] else ~rows
+        idx = (off_box[0][None, :] + bins[rows]).ravel()
+        L = L_box[0]
+        return np.concatenate([np.bincount(idx, np.repeat(g[rows], D), minlength=L),
+                               np.bincount(idx, np.repeat(h[rows], D), minlength=L)])
+
+    def leak_check(tot):
+        """After an attack: is controller 0's vector, alone or with the masks the attacker knows removed, its
+        real data? Message 0 (bin counts): every feature's counts add up to the same row count. Later
+        messages (histograms): equal G and H totals over every feature."""
+        v = ch.indiv.get(0)
+        st["attack"]["checked_message"] = st["msg"] - 1
+        if ATTACK_KIND == "inconsistent":
+            if v is None:
+                st["attack"]["sum_received"] = False
+                return
+            got = to_float(tot[:2 * L_box[0]])
+            want = truth_small_child(st["attack"]["node"])
+            st["attack"].update(sum_received=True, max_difference=float(np.abs(got - want).max()),
+                                recovered=bool(np.abs(got - want).max() < 1e-6 * max(np.abs(want).max(), 1.0)),
+                                h_total_in_block=float(want[L_box[0]:L_box[0] + int(np.diff(off_box[0])[0])].sum()))
+            return
+        if v is None:
+            st["attack"]["controller0_vector"] = "not received"
+            return
+        if ATTACK_KIND == "keyswap":
+            km = pair_keys(ska, pubs[0])[0]
+            for j in nbrs[0]:
+                m = prg(km, st["msg"] - 1, len(v), v.dtype)
+                v = v - m if 0 < j else v + m
+        if st["msg"] - 1 == 0:
+            tt = decode(v).reshape(D, CELLS).sum(1)[None, None, :]
+        else:
+            V = to_float(v).reshape(-1, 2, L_box[0])
+            tt = np.add.reduceat(V, off_box[0], axis=2)
+        spread = float(np.abs(tt - tt[:, :, :1]).max() / max(np.abs(tt).max(), 1.0))
+        st["attack"].update(controller0_vector="received", relative_spread=spread, recovered=spread < 1e-9,
+                            first_total=float(tt.ravel()[0]))
+
+    L_box, off_box, bounds_box, base_box = [0], [None], [None], [0.0]
+
     def gather_vec():
-        """One masked sum; rebuilds the keys of controllers that dropped and removes their masks."""
+        """One masked sum. Default protocol: rebuilds the keys of controllers that dropped and removes their
+        masks. Hardened: returns the newly missing controllers; the caller discards the message."""
         _, tot, missing = ch.gather()
         st["rounds"] += 1
         msg = st["msg"]
         st["msg"] += 1
+        if ATTACK and "checked_message" not in st["attack"] and (
+                st["attack"].get("sent_at_message") is not None or (ATTACK_KIND == "keyswap" and msg == ATTACK_AT)):
+            leak_check(tot)
+            if HARDEN or ATTACK_KIND != "inconsistent":
+                raise Abort("attack test finished")
         new = [d for d in missing if d not in dropped]
+        if HARDEN:
+            if new:
+                if ATTACK:
+                    raise Abort(f"controllers {new} stopped")
+                dropped.update(new)
+                st["drops"].append(dict(controllers=new, message=msg))
+                if not safe(ch.live, nbrs):
+                    raise Abort(f"only {len(ch.live)} controllers left")
+            return tot, new
         if not new:
             return tot, []
         t0 = time.time()
@@ -475,20 +720,28 @@ def aggregator(listener, n, members, out, q):
         return tot, new
 
     counts, drop = gather_vec()
+    while HARDEN and drop:                             # the message is discarded and sent again
+        answer({"restart": True})
+        counts, drop = gather_vec()
     total = np.rint(decode(counts)).astype(np.int64).reshape(D, CELLS)
     bounds = cuts_from_counts(total, PARAMS["max_bin"])
-    ch.reply({"bounds": [b.tolist() for b in bounds], "drop": drop})
+    answer({"bounds": [b.tolist() for b in bounds], "drop": drop})
     nbin = [len(b) + 1 for b in bounds] if USED else [PARAMS["max_bin"]] * D
     off = np.concatenate([[0], np.cumsum(nbin)[:-1]]).astype(np.int64)
     L = int(sum(nbin))
+    L_box[0], off_box[0], bounds_box[0] = L, off, bounds
     fpos = np.repeat(np.arange(D), nbin)               # compact position -> feature, bin
     bpos = np.concatenate([np.arange(b) for b in nbin])
     nb = np.array([len(b) for b in bounds])
     sb, drop = gather_vec()
+    while HARDEN and drop:
+        answer({"restart": True})
+        sb, drop = gather_vec()
     sy, sn = decode(sb)
     p0 = sy / sn
     base = float(np.log(p0 / (1 - p0)))
-    ch.reply({"base_margin": base, "drop": drop})
+    base_box[0] = base
+    answer({"base_margin": base, "drop": drop})
     init = json.load(open(INIT)) if INIT else None
     lam, mcw, eta, B = PARAMS["reg_lambda"], PARAMS["min_child_weight"], PARAMS["eta"], PARAMS["max_bin"]
 
@@ -508,6 +761,10 @@ def aggregator(listener, n, members, out, q):
         restart = False
         for depth in range(PARAMS["max_depth"]):
             S, drop = gather_vec()
+            if drop and HARDEN:                         # discard this message and build the tree again
+                answer({"restart": True})
+                restart = True
+                break
             if drop:
                 # the unmasked sum must be a real histogram: equal G and H totals over every feature's bins
                 V = to_float(S).reshape(len(send), 2, L)
@@ -576,7 +833,7 @@ def aggregator(listener, n, members, out, q):
                     nsib[bg] = (node, sm)
                 else:
                     nsend += kids
-            ch.reply({"level": dec})
+            answer({"level": dec})
             if not nxt:
                 break
             level, send, sib = nxt, nsend, nsib
@@ -591,7 +848,7 @@ def aggregator(listener, n, members, out, q):
     rin, rout = ch.bytes()
     q.put(dict(client="aggregator", received=rin, sent=rout, data_messages=st["msg"], rounds=st["rounds"],
                recover_seconds=round(st["recover_s"], 3), drops=st["drops"], recovery_checks=st["checks"], dropped=sorted(dropped),
-               graph_degree=k, threshold=t, vector_values=L))
+               graph_degree=k, threshold=t, vector_values=L, attack=st["attack"]))
 
 
 def main(name):
@@ -603,6 +860,12 @@ def main(name):
     q = ctx.Queue()
     top = Listener(("127.0.0.1", 0), authkey=AUTH, backlog=128)
     out = f"{OUT}/{name}.json"
+    if os.path.exists(out):
+        os.remove(out)
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+    signers = [Ed25519PrivateKey.generate() for _ in range(N)]    # each controller's long-term key
+    roster = [s.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw) for s in signers]
     t0 = time.time()
     members = [list(range(N))] if not REGIONS else [list(range(r, N, REGIONS)) for r in range(REGIONS)]
     procs = [ctx.Process(target=aggregator, args=(top, N, members, out, q))]
@@ -619,7 +882,8 @@ def main(name):
     for p in procs[1:]:
         p.start()
         time.sleep(0.2)
-    cs = [ctx.Process(target=controller, args=(nm[i], i, paths[nm[i]], addr[i], q)) for i in range(N)]
+    cs = [ctx.Process(target=controller, args=(nm[i], i, paths[nm[i]], addr[i], q, signers[i], roster))
+          for i in range(N)]
     for p in cs:
         p.start()
     for p in cs + procs:
@@ -628,19 +892,21 @@ def main(name):
     info = []
     while not q.empty():
         info.append(q.get())
-    m = json.load(open(out))
-    ctrl = [r for r in info if r["client"].startswith("C")]
+    m = json.load(open(out)) if os.path.exists(out) else None
+    ctrl = [r for r in info if r["client"].startswith("C") and "sent" in r]
     log = dict(name=name, controllers=N, regions=REGIONS, qbits=QBITS, subtraction=SUB, used_bins=USED,
-               graph=GRAPH, drop=DROP, init=INIT, trees=len(m["trees"]), seconds=round(secs, 1),
-               model_sha256=hashlib.sha256(json.dumps(m["trees"]).encode()).hexdigest(),
-               max_controller_sent=max(r["sent"] for r in ctrl),
-               max_controller_received=max(r["received"] for r in ctrl),
-               max_mask_seconds=max(r["mask_seconds"] for r in ctrl),
+               graph=GRAPH, drop=DROP, init=INIT, hardened=HARDEN, attack=ATTACK,
+               trees=len(m["trees"]) if m else 0, seconds=round(secs, 1),
+               model_sha256=hashlib.sha256(json.dumps(m["trees"]).encode()).hexdigest() if m else None,
+               max_controller_sent=max((r["sent"] for r in ctrl), default=None),
+               max_controller_received=max((r["received"] for r in ctrl), default=None),
+               max_mask_seconds=max((r["mask_seconds"] for r in ctrl), default=None),
+               detections=sorted((r for r in info if "detected" in r), key=lambda r: r["rank"]),
                parties=sorted(info, key=lambda r: (r["client"][0] != "a", r["client"])),
                exit_codes=[p.exitcode for p in cs + procs])
     json.dump(log, open(f"{OUT}/{name}_log.json", "w"), indent=1)
     print(json.dumps({k: v for k, v in log.items() if k != "parties"}, indent=1))
-    return all(c == 0 for c in log["exit_codes"])
+    return bool(ATTACK) or all(c == 0 for c in log["exit_codes"])
 
 
 if __name__ == "__main__":

@@ -1,0 +1,26 @@
+{
+ "name": "att_inconsistent_h0",
+ "controllers": 3,
+ "regions": 0,
+ "qbits": 8,
+ "subtraction": true,
+ "used_bins": true,
+ "graph": "auto",
+ "drop": "",
+ "init": "",
+ "hardened": false,
+ "attack": "inconsistent@2",
+ "trees": 3,
+ "seconds": 7.3,
+ "model_sha256": "d5b4cbc8e439e78019b35ab6d2c2caeec4de10b2a82184152bfbb846bc997c59",
+ "max_controller_sent": 1905645,
+ "max_controller_received": 10048,
+ "max_mask_seconds": 0.03,
+ "detections": [],
+ "exit_codes": [
+  0,
+  0,
+  0,
+  0
+ ]
+}
