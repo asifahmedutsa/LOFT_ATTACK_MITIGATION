@@ -5,6 +5,7 @@ S2, no benign host blocked and mean harm at most FEVER's + 0.05 points (the ligh
 Writes results/testbed_fevsa/runs.csv and report.md.
 
     python3 testbed/analyze_fevsa.py
+    FSA_MORE=1 python3 testbed/analyze_fevsa.py    # addition: Mimic and Aware pooled over seeds 4470-4475
 """
 import csv
 import glob
@@ -22,6 +23,9 @@ RES = os.path.join(HERE, "..", "results")
 OUT = os.path.join(RES, "testbed_fevsa")
 SEEDS = (4470, 4471, 4472)
 ATTACKS = [("A2", "G2"), ("A4", "Mimic"), ("E9P", "Aware")]
+MORE = os.environ.get("FSA_MORE") == "1"
+if MORE:   # added after the first result; the rule is applied unchanged, S2 over these two attacks only
+    OUT, SEEDS, ATTACKS = os.path.join(OUT, "six_seeds"), tuple(range(4470, 4476)), ATTACKS[1:]
 SECURE = ["fever-sa", "fever-sa8"]
 METHODS = [FEVER] + SECURE
 LABEL = {FEVER: "FEVER (XGBoost federation)", "fever-sa": "fever-sa (secure, exact settings)",
@@ -94,10 +98,13 @@ def f(x, d=2):
     return "–" if x is None else f"{x:.{d}f}"
 
 
-L = ["# Secure-aggregation detector: testbed results", "",
+L = ["# Secure-aggregation detector: testbed results" + (", six seeds (addition)" if MORE else ""), "",
      "testbed/campaign_fevsa.sh. 300 s runs, T1B at benign scale 0.5, tree3, two attackers, tables of "
-     "3,500 entries, seeds 4470-4472. FEVER's response with FEVER's detector and with the detectors of the secure "
-     "trainer (fl/fever_secagg.py: n3_all and n3_q8, results/fevsa). Means over seeds; blocks are totals.",
+     f"3,500 entries, seeds {SEEDS[0]}-{SEEDS[-1]}. FEVER's response with FEVER's detector and with the detectors of the secure "
+     "trainer (fl/fever_secagg.py: n3_all and n3_q8, results/fevsa). Means over seeds; blocks are totals." + (
+         " Seeds 4473-4475 were added after the three-seed result (results/testbed_fevsa/report.md), for Mimic "
+         "and Aware only; the rule below is the one fixed before the first runs, applied unchanged, with S2 over "
+         "these two attacks." if MORE else ""),
      "",
      "| Attack | Detector | Runs | Attack occupancy % | Harm % | New-connection success % | First attacker block (s) "
      "| Attacker blocks | Benign hosts blocked | Entries deleted/min | Benign entries deleted/min "
