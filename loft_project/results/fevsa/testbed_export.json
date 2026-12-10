@@ -1,0 +1,24 @@
+{
+ "fever-sa": {
+  "run": "n3_all",
+  "model_sha256": "de83f7f2e1b3c4560a6475fe8c6ded1aaafa7041c33e5e39abfadd9013584308",
+  "file": "tb_xgb_sa.json",
+  "config": "ens_config_sa.json",
+  "tau_T1B": 0.5192714891591128,
+  "tau_trainer": 0.5192714891591127,
+  "test_rows": 1455489,
+  "max_prob_diff": 1.4988010832439613e-15,
+  "rows_diff_over_1e6": 0
+ },
+ "fever-sa8": {
+  "run": "n3_q8",
+  "model_sha256": "4527bf841d426f78dea6c8144e4bb1b2277ea25543b4364ca125952de66179c6",
+  "file": "tb_xgb_sa8.json",
+  "config": "ens_config_sa8.json",
+  "tau_T1B": 0.5013233496594095,
+  "tau_trainer": 0.5013233496594093,
+  "test_rows": 1455489,
+  "max_prob_diff": 1.6653345369377348e-15,
+  "rows_diff_over_1e6": 0
+ }
+}

@@ -104,7 +104,7 @@ DEFENSES = ("none", "evict", "sift", "tableguard", "dualguard", "dms-btt", "port
             "dualguard+fairevictq", "ensguard", "ensguard-v4lite", "ensguard-v5", "ensguard-v5-noml",
             "ftodefender", "ensguard-v6", "fever", "fever-fl", "fever-fl-bag", "fever-fl-ll", "fever-fl-ll-pg",
             "fever-fl-ll-noing", "fever-ll-local", "fever-ll-novol", "fever-noml", "ftmaster-pool", "ftop-pool", "ftodefender-pool", "flora-pool", "dms-btt-pool",
-            "dms-btt-h1", "dms-btt-h1-pool", "fever-fl-ll-ka", "fever-fx-nosrc", "fever-fx-ddos", "fever-fl-pois", "fever-light", "ftmaster-pf", "ftop-pf", "ftodefender-pf", "flora-pf", "dms-btt-pf", "rdefender-pf") + tuple(SENS) + tuple(TTP) + tuple(SWAP)
+            "dms-btt-h1", "dms-btt-h1-pool", "fever-fl-ll-ka", "fever-fx-nosrc", "fever-fx-ddos", "fever-fl-pois", "fever-light", "fever-sa", "fever-sa8", "ftmaster-pf", "ftop-pf", "ftodefender-pf", "flora-pf", "dms-btt-pf", "rdefender-pf") + tuple(SENS) + tuple(TTP) + tuple(SWAP)
 
 
 def ip2int(s):
@@ -202,7 +202,7 @@ def build_defense(name, model_dir, domain, model_path=None, switch=None):
     pg = cfg.get("portguard", {})
     if name in ("ensguard", "ensguard-v4lite", "ensguard-v5", "ensguard-v5-noml", "ensguard-v6", "fever", "fever-fl",
                 "fever-fl-bag", "fever-fl-ll", "fever-fl-ll-pg", "fever-fl-ll-noing", "fever-ll-local", "fever-ll-novol",
-                "fever-noml", "fever-fl-ll-ka", "fever-fx-nosrc", "fever-fx-ddos", "fever-fl-pois", "fever-light") or name in SENS \
+                "fever-noml", "fever-fl-ll-ka", "fever-fx-nosrc", "fever-fx-ddos", "fever-fl-pois", "fever-light", "fever-sa", "fever-sa8") or name in SENS \
             or name in TTP or name in SWAP:
         # Selected in the simulator (loftbench.evictblock, results/evictblock/selected.json):
         # PortGuard's knobs but mode "full", so detection and blocking run while it enforces.
@@ -219,6 +219,7 @@ def build_defense(name, model_dir, domain, model_path=None, switch=None):
                  "fever-fl-ll-ka": "ens_config_fl_ll.json",
                  "fever-fx-nosrc": "ens_config_fx_nosrc.json", "fever-fx-ddos": "ens_config_fx_ddos.json",
                  "fever-fl-pois": "ens_config_fl_pois.json", "fever-light": "ens_config_light.json",
+                 "fever-sa": "ens_config_sa.json", "fever-sa8": "ens_config_sa8.json",
                  **{n: "ens_config_fl_ll.json" for n in SENS}, **TTP,
                  **{n: v[0] for n, v in SWAP.items()}}[name]
         # fever-fl*: detectors trained on testbed rows (docs/testbed_training_plan.md): one-shot
@@ -233,7 +234,8 @@ def build_defense(name, model_dir, domain, model_path=None, switch=None):
         # (docs/features_prereg.md): fever-fl-ll with a detector trained on fewer columns
         # (loftbench.feature_study export). fever-fl-pois (docs/poisoning_prereg.md): fever-fl-ll with the
         # detector poisoned by C1 (P1; loftbench.poisoning export). fever-light (docs/light_prereg.md): fever-fl-ll
-        # with the light federated XGBoost of Part A (loftbench.light testbed).
+        # with the light federated XGBoost of Part A (loftbench.light testbed). fever-sa, fever-sa8: fever-fl-ll with
+        # the detector of the secure trainer fl/fever_secagg.py, exact settings and 8-bit gradients (loftbench.fevsa_testbed).
         ec = json.load(open(os.path.join(model_dir, cfile)))
         b = ec["block"]
         rho = ec["rho"][domain]
@@ -256,7 +258,7 @@ def build_defense(name, model_dir, domain, model_path=None, switch=None):
                         permanent=bool(b.get("permanent", False)))
         if name in ("fever", "fever-fl", "fever-fl-bag", "fever-fl-ll", "fever-fl-ll-noing", "fever-ll-local",
                     "fever-ll-novol", "fever-noml", "fever-fl-ll-ka", "fever-fx-nosrc", "fever-fx-ddos", "fever-fl-pois",
-                    "fever-light") or name in SENS \
+                    "fever-light", "fever-sa", "fever-sa8") or name in SENS \
                 or name in TTP or name in SWAP:
             # FEVER without PortGuard: in the v6 testbed runs the table reached 90 % (where PortGuard
             # acts) only in the poll where the volume rule blocked the attackers, so it was dropped.
