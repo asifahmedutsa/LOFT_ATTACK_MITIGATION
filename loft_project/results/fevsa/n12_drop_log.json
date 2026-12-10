@@ -1,0 +1,194 @@
+{
+ "name": "n12_drop",
+ "controllers": 12,
+ "regions": 0,
+ "qbits": 0,
+ "subtraction": true,
+ "used_bins": true,
+ "graph": "auto",
+ "drop": "C2.1@900",
+ "init": "",
+ "trees": 300,
+ "seconds": 404.3,
+ "model_sha256": "65e8cb8c20f74ea1963645bbdf41135f1d47500fb84a00004106b0d517cee42f",
+ "max_controller_sent": 279306588,
+ "max_controller_received": 344744,
+ "max_mask_seconds": 27.54,
+ "parties": [
+  {
+   "client": "aggregator",
+   "received": 3216275221,
+   "sent": 3976140,
+   "data_messages": 1807,
+   "rounds": 1810,
+   "recover_seconds": 0.06,
+   "drops": [
+    {
+     "controllers": [
+      4
+     ],
+     "message": 900
+    }
+   ],
+   "recovery_checks": [
+    {
+     "message": 900,
+     "relative_spread": 8.281615716349533e-14
+    }
+   ],
+   "dropped": [
+    4
+   ],
+   "graph_degree": 8,
+   "threshold": 5,
+   "vector_values": 2246
+  },
+  {
+   "client": "C1.1",
+   "rank": 0,
+   "rows": 90862,
+   "seconds": 403.2,
+   "mask_seconds": 27.54,
+   "data_messages": 1807,
+   "rounds": 1808,
+   "sent": 279306517,
+   "received": 344744,
+   "neighbours": 8
+  },
+  {
+   "client": "C1.2",
+   "rank": 1,
+   "rows": 90862,
+   "seconds": 403.2,
+   "mask_seconds": 25.8,
+   "data_messages": 1807,
+   "rounds": 1808,
+   "sent": 279306588,
+   "received": 344744,
+   "neighbours": 8
+  },
+  {
+   "client": "C1.3",
+   "rank": 2,
+   "rows": 90862,
+   "seconds": 403.2,
+   "mask_seconds": 26.91,
+   "data_messages": 1807,
+   "rounds": 1808,
+   "sent": 279306517,
+   "received": 344744,
+   "neighbours": 8
+  },
+  {
+   "client": "C1.4",
+   "rank": 3,
+   "rows": 90861,
+   "seconds": 403.2,
+   "mask_seconds": 25.14,
+   "data_messages": 1807,
+   "rounds": 1808,
+   "sent": 279306588,
+   "received": 344744,
+   "neighbours": 8
+  },
+  {
+   "client": "C2.2",
+   "rank": 5,
+   "rows": 97596,
+   "seconds": 403.2,
+   "mask_seconds": 21.31,
+   "data_messages": 1807,
+   "rounds": 1808,
+   "sent": 279306588,
+   "received": 344744,
+   "neighbours": 8
+  },
+  {
+   "client": "C2.3",
+   "rank": 6,
+   "rows": 97596,
+   "seconds": 403.2,
+   "mask_seconds": 21.3,
+   "data_messages": 1807,
+   "rounds": 1808,
+   "sent": 279306588,
+   "received": 344744,
+   "neighbours": 8
+  },
+  {
+   "client": "C2.4",
+   "rank": 7,
+   "rows": 97596,
+   "seconds": 403.2,
+   "mask_seconds": 20.89,
+   "data_messages": 1807,
+   "rounds": 1808,
+   "sent": 279306588,
+   "received": 344744,
+   "neighbours": 8
+  },
+  {
+   "client": "C3.1",
+   "rank": 8,
+   "rows": 115453,
+   "seconds": 403.2,
+   "mask_seconds": 13.32,
+   "data_messages": 1807,
+   "rounds": 1808,
+   "sent": 279306588,
+   "received": 344744,
+   "neighbours": 8
+  },
+  {
+   "client": "C3.2",
+   "rank": 9,
+   "rows": 115453,
+   "seconds": 403.2,
+   "mask_seconds": 13.73,
+   "data_messages": 1807,
+   "rounds": 1808,
+   "sent": 279306517,
+   "received": 344744,
+   "neighbours": 8
+  },
+  {
+   "client": "C3.3",
+   "rank": 10,
+   "rows": 115453,
+   "seconds": 403.2,
+   "mask_seconds": 12.97,
+   "data_messages": 1807,
+   "rounds": 1808,
+   "sent": 279306587,
+   "received": 344744,
+   "neighbours": 8
+  },
+  {
+   "client": "C3.4",
+   "rank": 11,
+   "rows": 115452,
+   "seconds": 403.2,
+   "mask_seconds": 13.23,
+   "data_messages": 1807,
+   "rounds": 1808,
+   "sent": 279306588,
+   "received": 344744,
+   "neighbours": 8
+  }
+ ],
+ "exit_codes": [
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0
+ ]
+}

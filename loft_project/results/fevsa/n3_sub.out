@@ -1,0 +1,23 @@
+{
+ "name": "n3_sub",
+ "controllers": 3,
+ "regions": 0,
+ "qbits": 0,
+ "subtraction": true,
+ "used_bins": false,
+ "graph": "auto",
+ "drop": "",
+ "init": "",
+ "trees": 300,
+ "seconds": 376.0,
+ "model_sha256": "de83f7f2e1b3c4560a6475fe8c6ded1aaafa7041c33e5e39abfadd9013584308",
+ "max_controller_sent": 537420710,
+ "max_controller_received": 342906,
+ "max_mask_seconds": 3.39,
+ "exit_codes": [
+  0,
+  0,
+  0,
+  0
+ ]
+}

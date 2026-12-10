@@ -1,0 +1,32 @@
+{
+ "name": "n12_drop",
+ "controllers": 12,
+ "regions": 0,
+ "qbits": 0,
+ "subtraction": true,
+ "used_bins": true,
+ "graph": "auto",
+ "drop": "C2.1@900",
+ "init": "",
+ "trees": 300,
+ "seconds": 404.3,
+ "model_sha256": "65e8cb8c20f74ea1963645bbdf41135f1d47500fb84a00004106b0d517cee42f",
+ "max_controller_sent": 279306588,
+ "max_controller_received": 344744,
+ "max_mask_seconds": 27.54,
+ "exit_codes": [
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0
+ ]
+}

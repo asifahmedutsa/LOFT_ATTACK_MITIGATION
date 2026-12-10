@@ -1,0 +1,23 @@
+{
+ "name": "n3_inc20",
+ "controllers": 3,
+ "regions": 0,
+ "qbits": 0,
+ "subtraction": true,
+ "used_bins": true,
+ "graph": "auto",
+ "drop": "",
+ "init": "results/fevsa/n3_all.json",
+ "trees": 320,
+ "seconds": 107.8,
+ "model_sha256": "4b98b175daea4784869e3e89d4ba554accb1bf540a2c6b51fed31a7c88a7f04b",
+ "max_controller_sent": 17846949,
+ "max_controller_received": 27428,
+ "max_mask_seconds": 0.16,
+ "exit_codes": [
+  0,
+  0,
+  0,
+  0
+ ]
+}
