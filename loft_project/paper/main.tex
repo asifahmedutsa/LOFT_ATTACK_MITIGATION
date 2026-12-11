@@ -47,7 +47,9 @@ a Mininet, Open vSwitch and Ryu testbed, over seven attacks, two real traffic ca
 hypotheses fixed before the runs. FEVER harmed 0.011\,\% of benign flows against 1.0\,\% to 5.2\,\% and
 kept 84\,\% of new connections working against 21\,\% to 46\,\%; 25 of 33 tests are supported.
 Federated training raised the recall on an attack that only another controller had seen from 0.2\,\% to
-61\,\%. However, no method stopped a slow attack with spoofed sources, and attackers that stay below
+61\,\%. In a secure training mode, pairwise masks hide each controller's sums and the aggregator returns
+only the chosen splits; this mode cut each controller's training traffic from 1,053\,MB in each direction
+to 139\,MB sent, and in 45 further runs its detector protected the table as well as FEVER's. However, no method stopped a slow attack with spoofed sources, and attackers that stay below
 FEVER's volume limit were not blocked.
 \end{abstract}
 
@@ -98,7 +100,7 @@ defenses, and federate them by exchanging histogram sums instead of model weight
 contributions of this paper are as follows:
 \begin{itemize}
 \item FEVER, a defense that trains an XGBoost detector across controllers by exchanging only gradient and
-  hessian histograms, so that every split is chosen as on the pooled data, and that uses the scores of this detector to
+  hessian histograms, so that the split search sees the same histograms as on the pooled data, and that uses the scores of this detector to
   decide which entries to evict and which hosts to block at their ingress port
   (Section~\ref{sec:design}).
 \item A comparison with six published defenses reimplemented on a Mininet, Open vSwitch and Ryu testbed
@@ -110,6 +112,10 @@ contributions of this paper are as follows:
   kept-alive flows that stops FEVER from blocking a single-host crowd, an attacker that opens new flows
   instead of refreshing them, up to eight colluding attackers,
   the sensitivity to FEVER's settings, and secure aggregation of the exchanged histograms.
+\item A secure training mode with low traffic: pairwise masking with split-only replies, protected against
+  an aggregator that deviates from the protocol, which reduces each controller's training traffic by 93\,\%
+  and whose detector protected the table on the testbed as well as FEVER's
+  (Sections~\ref{sec:bandwidth} and~\ref{sec:deviate}).
 \end{itemize}
 
 The rest of the paper is organised as follows. Section~\ref{sec:background} describes flow tables, the
@@ -237,6 +243,8 @@ similarity information between parties instead of gradients, at some loss of acc
 \cite{li2020fedgbdt}. FEVER is horizontal: every controller holds the same features for different flows,
 and the controllers add up their gradient histograms, which gives the histograms of (\ref{eq:hist}) on
 the pooled rows. Pairwise masking \cite{bonawitz2017secagg} hides each controller's sums from the others.
+FederBoost uses such masks for horizontal trees and returns only the chosen split to the parties
+\cite{tian2024federboost}; FEVER's secure training mode follows it.
 
 \section{FEVER}
 \label{sec:design}
@@ -249,7 +257,8 @@ new flows per burst, the gap between bursts, the packet sizes, and whether it us
 pool of addresses or spoofed sources. One variant (EVX) also knows FEVER's volume limit. Switches and
 controllers are trusted. Each controller manages its own network and keeps its traffic recordings
 private; the controllers and the aggregator follow the training protocol but may inspect what they
-receive. Section~\ref{sec:poison} examines a controller that does not follow the protocol.
+receive. Section~\ref{sec:poison} examines a controller that does not follow the protocol, and
+Section~\ref{sec:deviate} an aggregator that does not.
 
 \subsection{Overview}
 
@@ -684,6 +693,33 @@ attackers less of the table under Aware, in five of the six seeds; this differen
 (Wilcoxon signed-rank test, $p = 0.094$). Under Mimic, the means depend on single runs in which the first
 block came late.
 
+\subsection{An aggregator that deviates from the protocol}
+\label{sec:deviate}
+
+Pairwise masks protect a controller only while the aggregator follows the protocol. We tested three
+deviations against controller C1, with three controllers, 8-bit gradients and three trees. In the first,
+the aggregator told C1 that the others had dropped out, so that C1 masked with no one. In the second, it
+sent C2 and C3 a split that put all their rows into one child, so that the other child summed C1's rows
+alone; this is the model inconsistency attack of Pasquini et~al.\ \cite{pasquini2022eluding}. In the
+third, it gave C1 its own public keys in place of the other controllers' keys. With the masking of
+Section~\ref{sec:bandwidth}, all three attacks gave the aggregator C1's data exactly, and no controller
+noticed. The dropout recovery of Bonawitz et~al.\ \cite{bonawitz2017secagg} has a further problem when
+keys serve a whole training: rebuilding a dropped controller's key would also unmask all of its earlier
+messages.
+
+We therefore hardened the protocol in three ways. Each controller signs its public key with a long-term
+key that the other controllers know in advance, and computes its neighbours itself from the public seed.
+When a controller drops out, the current message is discarded and the tree being built is started again
+without it, so that no key or mask is ever revealed. Every reply carries the list of live controllers, and
+each controller signs a hash of all replies it has received and goes on only when every live controller
+signed the same hash, as in the parameter validation of \cite{pasquini2022eluding}; it also stops when
+fewer than a majority of the controllers remain or the remaining ones are not connected in the neighbour graph.
+With these changes all three attacks were stopped before C1 sent any data, and every controller stopped
+training. The hardened protocol gave the same trees as the 8-bit model of Section~\ref{sec:bandwidth},
+so the 45 testbed runs apply to it. The extra signature round raised the training time from 412\,s to
+439\,s with three controllers and from 431\,s to 531\,s with 24, and a training with a controller that
+dropped out midway finished all 300 trees.
+
 \section{Discussion and Limitations}
 \label{sec:discussion}
 
@@ -708,13 +744,24 @@ honest controller holds rows of that attack. Finally, no method defends against
 Slow, whose spoofed sources spread its entries over many addresses, and EVX shows that two attackers who
 know the volume limit can evade it; with four or more, the eviction rule blocked most of them.
 
+The secure training mode hides each controller's histograms, but not their sum: the aggregator sees the
+summed histograms of every node, and every controller receives the final model, both computed from all
+controllers' rows. Controllers that collude with the aggregator learn the sum of the others, so with three
+controllers two of them expose the third. The controllers cannot check that the aggregator chose the best
+split, and they cannot tell false histograms from a controller (Section~\ref{sec:poison}). With hundreds
+of controllers, the signatures exchanged for every reply would grow with the square of their number;
+conditional secure aggregation \cite{pasquini2022eluding}, which derives the masks from the received reply,
+avoids this round.
+
 \section{Conclusion}
 \label{sec:conclusion}
 
 FEVER trains a flow-entry detector across SDN controllers without moving their recordings, and uses its
 scores to drive eviction and ingress blocking. On a testbed with real traffic, seven attacks and six reimplemented
 defenses, it harmed fewer benign flows and kept more new connections working than every baseline, and
-federated training let a controller detect an attack it had never recorded. Detecting slow attacks with
+federated training let a controller detect an attack it had never recorded. A secure training mode with
+split-only replies cut each controller's training traffic by 93\,\%, resisted an aggregator that deviates
+from the protocol, and kept the protection of the table. Detecting slow attacks with
 spoofed sources, a block condition that also stops attackers that open new flows, a threshold that
 transfers to a new network, and training that a controller cannot bias against an attack only it has
 recorded are left for future work.
