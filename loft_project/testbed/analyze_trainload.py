@@ -1,7 +1,8 @@
-"""Training during an attack (testbed/campaign_trainload.sh): measures of the 18 runs
-tl<A|B|C>_T1B_<A4|E9P>_fever-sa8_s<seed> and of the trainings that ran beside them. Decision rule, fixed
+"""Training during an attack (testbed/campaign_trainload.sh, campaign_trainpin.sh): measures of the runs
+tl<A|B|C|D>_T1B_<A4|E9P>_fever-sa8_s<seed> and of the trainings that ran beside them. Decision rule, fixed
 before the runs, for each of tlB (training at normal priority) and tlC (training at nice 19) against tlA (no
-training): R1 mean attack occupancy within 2 points for Mimic and for Aware; R2 mean time to the first
+training), and of tlD (normal priority, confined to core 3 by taskset; rule committed before its
+runs) against the same tlA: R1 mean attack occupancy within 2 points for Mimic and for Aware; R2 mean time to the first
 attacker block at most 10 s later for Mimic and for Aware; R3 no benign host blocked. Writes
 results/trainload/runs.csv and report.md.
 
@@ -24,8 +25,9 @@ RES = os.path.join(HERE, "..", "results")
 OUT = os.path.join(RES, "trainload")
 SEEDS = (4480, 4481, 4482)
 ATTACKS = [("A4", "Mimic"), ("E9P", "Aware")]
-CONDS = ["tlA", "tlB", "tlC"]
-LABEL = {"tlA": "no training", "tlB": "training, normal priority", "tlC": "training, nice 19"}
+CONDS = ["tlA", "tlB", "tlC", "tlD"]
+LABEL = {"tlA": "no training", "tlB": "training, normal priority", "tlC": "training, nice 19",
+         "tlD": "training on one core"}
 ATTACKER_MACS = {"00:00:00:00:01:05", "00:00:00:00:01:06"}
 REF_SHA = "4527bf841d426f78dea6c8144e4bb1b2277ea25543b4364ca125952de66179c6"   # fever-sa8 (results/fevsa/n3_q8)
 
@@ -119,7 +121,7 @@ L = ["# Training during an attack: testbed results", "",
      "testbed/campaign_trainload.sh. 300 s runs, T1B at benign scale 0.5, tree3, two attackers, tables of 3,500 "
      "entries, seeds 4480-4482, FEVER with the secure-mode detector (fever-sa8). In tlB and tlC a hardened secure "
      "training (3 controllers, 8-bit, 300 trees) ran on the same machine during the attack, at normal priority "
-     "and at nice 19. Everything shares one 4-core machine, so this is a worst case. Means over seeds; blocks "
+     "and at nice 19; in tlD at normal priority confined to one core (taskset -c 3). Everything shares one 4-core machine, so this is a worst case. Means over seeds; blocks "
      "are totals.", "",
      "| Attack | Condition | Runs | Attack occupancy % | Harm % | New-connection success % | First attacker block (s, runs with a block) "
      "| Attacker blocks | Benign hosts blocked | Controller memory (MB) | Decision ms (mean / max) | Training (s) |",
@@ -146,7 +148,7 @@ tr = [r["train"] for r in rows if r["train"]]
 L += ["", f"Trainings beside the runs: {len(tr)}; finished all 300 trees: {sum(t['trees'] == 300 for t in tr)}; "
       f"same trees as fever-sa8: {sum(t['same'] for t in tr)} (alone: 439 s).", "",
       "## Decision rule (fixed before the runs)", ""]
-for m in ("tlB", "tlC"):
+for m in ("tlB", "tlC", "tlD"):
     ok = []
     for v, name in ATTACKS:
         rs, rb = sel(v, m), sel(v, "tlA")
