@@ -1,0 +1,21 @@
+\begin{table}[t]
+\centering
+\caption{FEVER with the 8-bit secure detector while a hardened secure training runs on the testbed
+machine, T1B, three seeds per cell. Attack occupancy (\%), mean time to the first attacker block (s) over
+the runs with a block, and attackers blocked out of six.}
+\label{tab:trainload}
+\footnotesize\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lrrrrrr}
+\toprule
+ & \multicolumn{3}{c}{Mimic} & \multicolumn{3}{c}{Aware} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+Load beside the run & Occ. & Block & Bl. & Occ. & Block & Bl. \\
+\midrule
+None & 5.0 & 79 & 6 & 12.0 & 79 & 6 \\
+Training & 14.0 & -- & 0 & 16.1 & -- & 0 \\
+Training, nice 19 & 19.1 & 264 & 2 & 21.7 & -- & 0 \\
+Training on one core & 18.7 & 180 & 6 & 24.7 & -- & 0 \\
+Busy loop on one core & 6.0 & 88 & 6 & 19.3 & 112 & 6 \\
+\bottomrule
+\end{tabular}
+\end{table}

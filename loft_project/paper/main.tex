@@ -720,6 +720,34 @@ so the 45 testbed runs apply to it. The extra signature round raised the trainin
 439\,s with three controllers and from 431\,s to 531\,s with 24, and a training with a controller that
 dropped out midway finished all 300 trees.
 
+\subsection{Training during an attack}
+\label{sec:trainload}
+
+\input{tables/table_trainload}
+
+A training may still be running when an attack starts. The detector in use is replaced only when a training
+ends, so the response does not wait for it, but the training competes with the controller for the machine.
+We ran the hardened 8-bit training of three controllers on the testbed machine, starting 20\,s after each
+run began, while FEVER with the detector of Section~\ref{sec:bandwidth} faced Mimic and Aware with three
+seeds, at normal priority, at the lowest priority (nice 19) and confined to one of the four cores; a
+busy loop on that core, with no training, served as a control (Table~\ref{tab:trainload}). The rule we
+fixed before the runs asked, for each load against no load, for occupancy within 2 points and the first
+attacker block at most 10\,s later under both attacks, and no benign host blocked.
+
+Every training finished all 300 trees with the same trees as when run alone, in 490\,s to 507\,s at normal
+priority or nice 19 and 548\,s on one core against 439\,s alone. The defense, however, was weakened under every load.
+With the training at normal priority or at nice 19, no attacker was blocked in 11 of the 12 runs and new
+connections succeeded in at most 2\,\% of attempts during the attack, against 94\,\% under Mimic and
+54\,\% under Aware without training. The controller's event queue held about 105 events on average,
+against 18 and 50 without training, and in 10 of the 12 runs the response deleted no entry. Confining the training to one core
+kept new connections working before the attack, but Mimic's attackers were blocked 101\,s later and
+Aware's not at all. The busy loop passed the rule under Mimic and failed it under Aware, where the first
+block came 33\,s later but every attacker was blocked. Losing one core thus explains part of the effect;
+the training cost the controller more than the busy loop on the same core, for reasons these runs do not
+separate. No load led to a benign host being blocked. On this testbed the emulated switches and hosts
+share the four cores with the controller and the training, so these results are a worst case, but they
+show that the training should run on hardware apart from the controller's.
+
 \section{Discussion and Limitations}
 \label{sec:discussion}
 
@@ -761,7 +789,8 @@ scores to drive eviction and ingress blocking. On a testbed with real traffic, s
 defenses, it harmed fewer benign flows and kept more new connections working than every baseline, and
 federated training let a controller detect an attack it had never recorded. A secure training mode with
 split-only replies cut each controller's training traffic by 93\,\%, resisted an aggregator that deviates
-from the protocol, and kept the protection of the table. Detecting slow attacks with
+from the protocol, and kept the protection of the table, although a training run on the controller's own
+machine during an attack delayed or prevented the blocks (Section~\ref{sec:trainload}). Detecting slow attacks with
 spoofed sources, a block condition that also stops attackers that open new flows, a threshold that
 transfers to a new network, and training that a controller cannot bias against an attack only it has
 recorded are left for future work.
