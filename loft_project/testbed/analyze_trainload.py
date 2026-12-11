@@ -62,6 +62,14 @@ def flow_events(d, kind):
     return out
 
 
+def controller_load(d):
+    """Controller event backlog (mean over its 1 s samples), the number of samples and the peak table size."""
+    with open(os.path.join(d, "controller_T1B.csv")) as fh:
+        xs = list(csv.DictReader(fh))
+    return dict(backlog=mean(float(x["event_backlog"]) for x in xs), samples=len(xs),
+                peak_entries=max(int(x["entries"]) for x in xs))
+
+
 rows, miss = [], []
 for s in SEEDS:
     for v, _ in ATTACKS:
@@ -80,10 +88,11 @@ for s in SEEDS:
                              benign_blocks=len({(x[1], x[4]) for x in hb if x[1] not in ATTACKER_MACS}),
                              deleted_per_min=round(len(flow_events(d, "delete")) / (secs / 60), 2),
                              benign_deleted_per_min=r.get("benign_deleted_per_min"), rss=r.get("ctrl_rss_mb"),
-                             dec_mean=float(dm.group(1)) if dm else None, dec_max=float(dm.group(2)) if dm else None))
+                             dec_mean=float(dm.group(1)) if dm else None, dec_max=float(dm.group(2)) if dm else None,
+                             **controller_load(d), probe_pre=r.get("probe_pre_success_pct")))
 
 COLS = ["attack", "method", "seed", "occ", "harm", "probe", "first_block", "attackers_blocked", "benign_blocks",
-        "deleted_per_min", "rss", "dec_mean", "dec_max"]
+        "deleted_per_min", "rss", "dec_mean", "dec_max", "backlog", "samples", "peak_entries", "probe_pre"]
 os.makedirs(OUT, exist_ok=True)
 with open(os.path.join(OUT, "runs.csv"), "w", newline="") as fh:
     w = csv.writer(fh)
@@ -112,7 +121,7 @@ L = ["# Training during an attack: testbed results", "",
      "training (3 controllers, 8-bit, 300 trees) ran on the same machine during the attack, at normal priority "
      "and at nice 19. Everything shares one 4-core machine, so this is a worst case. Means over seeds; blocks "
      "are totals.", "",
-     "| Attack | Condition | Runs | Attack occupancy % | Harm % | New-connection success % | First attacker block (s) "
+     "| Attack | Condition | Runs | Attack occupancy % | Harm % | New-connection success % | First attacker block (s, runs with a block) "
      "| Attacker blocks | Benign hosts blocked | Controller memory (MB) | Decision ms (mean / max) | Training (s) |",
      "|" + "---|" * 12]
 for v, name in ATTACKS:
@@ -125,6 +134,14 @@ for v, name in ATTACKS:
                  f"{f(mv(rs, 'rss'), 1)} | {f(mv(rs, 'dec_mean'), 1)} / "
                  f"{f(max([r['dec_max'] for r in rs if r['dec_max'] is not None], default=None), 0)} | "
                  f"{f(mean(ts), 0) if ts else '–'} |")
+L += ["", "## Controller load", "",
+      "| Attack | Condition | Event backlog (mean) | Controller samples (one per second when on time) | "
+      "Peak entries counted by the controller | New-connection success before the attack % |", "|" + "---|" * 6]
+for v, name in ATTACKS:
+    for m in CONDS:
+        rs = sel(v, m)
+        L.append(f"| {name} | {LABEL[m]} | {f(mv(rs, 'backlog'), 0)} | {f(mv(rs, 'samples'), 0)} | "
+                 f"{f(mv(rs, 'peak_entries'), 0)} | {f(mv(rs, 'probe_pre'), 1)} |")
 tr = [r["train"] for r in rows if r["train"]]
 L += ["", f"Trainings beside the runs: {len(tr)}; finished all 300 trees: {sum(t['trees'] == 300 for t in tr)}; "
       f"same trees as fever-sa8: {sum(t['same'] for t in tr)} (alone: 439 s).", "",
@@ -132,18 +149,23 @@ L += ["", f"Trainings beside the runs: {len(tr)}; finished all 300 trees: {sum(t
 for m in ("tlB", "tlC"):
     ok = []
     for v, name in ATTACKS:
-        a, b = mv(sel(v, m), "occ"), mv(sel(v, "tlA"), "occ")
-        fa, fb = mv(sel(v, m), "first_block"), mv(sel(v, "tlA"), "first_block")
-        if None in (a, b, fa, fb):
+        rs, rb = sel(v, m), sel(v, "tlA")
+        if len(rs) < len(SEEDS) or len(rb) < len(SEEDS):
             ok.append(None)
             L.append(f"- {LABEL[m]}, {name}: not decidable (runs missing).")
             continue
-        r1, r2 = abs(a - b) <= 2, fa - fb <= 10
-        ok += [r1, r2]
+        a, b = mv(rs, "occ"), mv(rb, "occ")
+        r1 = abs(a - b) <= 2
         L.append(f"- R1, {LABEL[m]}, {name}: occupancy {a:.2f} % against {b:.2f} % (within 2 points): "
                  f"{'yes' if r1 else 'no'}.")
-        L.append(f"- R2, {LABEL[m]}, {name}: first block {fa:.0f} s against {fb:.0f} s (at most 10 s later): "
-                 f"{'yes' if r2 else 'no'}.")
+        # a run in which no attacker was blocked within the run has no first block, so it is later than any
+        never = sum(r["first_block"] is None for r in rs) + sum(r["first_block"] is None for r in rb)
+        fa, fb = mv(rs, "first_block"), mv(rb, "first_block")
+        r2 = never == 0 and fa - fb <= 10
+        L.append(f"- R2, {LABEL[m]}, {name}: first block {f(fa, 0)} s against {f(fb, 0)} s"
+                 + (f", no attacker blocked in {never} of {len(rs)} runs" if never else "")
+                 + f" (at most 10 s later): {'yes' if r2 else 'no'}.")
+        ok += [r1, r2]
     bb = sum(r["benign_blocks"] for r in rows if r["method"] == m)
     ok.append(bb == 0)
     L.append(f"- R3, {LABEL[m]}: {bb} benign hosts blocked: {'yes' if bb == 0 else 'no'}.")
