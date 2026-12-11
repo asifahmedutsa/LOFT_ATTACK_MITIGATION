@@ -1,0 +1,26 @@
+{
+ "name": "tlD_T1B_E9P_fever-sa8_s4480.1796979252",
+ "controllers": 3,
+ "regions": 0,
+ "qbits": 8,
+ "subtraction": true,
+ "used_bins": true,
+ "graph": "auto",
+ "drop": "",
+ "init": "",
+ "hardened": true,
+ "attack": "",
+ "trees": 300,
+ "seconds": 555.5,
+ "model_sha256": "4527bf841d426f78dea6c8144e4bb1b2277ea25543b4364ca125952de66179c6",
+ "max_controller_sent": 138863116,
+ "max_controller_received": 793339,
+ "max_mask_seconds": 2.23,
+ "detections": [],
+ "exit_codes": [
+  0,
+  0,
+  0,
+  0
+ ]
+}

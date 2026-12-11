@@ -1,0 +1,82 @@
+{
+ "name": "tlD_T1B_A4_fever-sa8_s4482.1796980961",
+ "controllers": 3,
+ "regions": 0,
+ "qbits": 8,
+ "subtraction": true,
+ "used_bins": true,
+ "graph": "auto",
+ "drop": "",
+ "init": "",
+ "hardened": true,
+ "attack": "",
+ "trees": 300,
+ "seconds": 550.0,
+ "model_sha256": "4527bf841d426f78dea6c8144e4bb1b2277ea25543b4364ca125952de66179c6",
+ "max_controller_sent": 138863116,
+ "max_controller_received": 793339,
+ "max_mask_seconds": 2.2,
+ "detections": [],
+ "parties": [
+  {
+   "client": "aggregator",
+   "received": 416589348,
+   "sent": 2380017,
+   "data_messages": 1802,
+   "rounds": 3606,
+   "recover_seconds": 0.0,
+   "drops": [],
+   "recovery_checks": [],
+   "dropped": [],
+   "graph_degree": 2,
+   "threshold": 2,
+   "vector_values": 2246,
+   "attack": {}
+  },
+  {
+   "client": "C1",
+   "rank": 0,
+   "rows": 363447,
+   "seconds": 549.2,
+   "mask_seconds": 2.2,
+   "data_messages": 1802,
+   "rounds": 3604,
+   "sent": 138863116,
+   "received": 793339,
+   "neighbours": 2,
+   "checked_replies": 1802
+  },
+  {
+   "client": "C2",
+   "rank": 1,
+   "rows": 390384,
+   "seconds": 549.2,
+   "mask_seconds": 1.79,
+   "data_messages": 1802,
+   "rounds": 3604,
+   "sent": 138863116,
+   "received": 793339,
+   "neighbours": 2,
+   "checked_replies": 1802
+  },
+  {
+   "client": "C3",
+   "rank": 2,
+   "rows": 461811,
+   "seconds": 549.2,
+   "mask_seconds": 1.19,
+   "data_messages": 1802,
+   "rounds": 3604,
+   "sent": 138863116,
+   "received": 793339,
+   "neighbours": 2,
+   "checked_replies": 1802
+  }
+ ],
+ "exit_codes": [
+  0,
+  0,
+  0,
+  0
+ ]
+}
