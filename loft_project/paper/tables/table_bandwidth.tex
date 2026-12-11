@@ -1,0 +1,19 @@
+\begin{table}[t]
+\centering
+\caption{Training traffic with secure aggregation, three controllers, 300 trees. Each step adds to the one
+above. Sent and received data per controller and training (MB), training time (s), and on the T1B test
+rows F1, recall of Mimic and benign false alarms (\%).}
+\label{tab:bandwidth}
+\footnotesize\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lrrrrrr}
+\toprule
+Step & Sent & Recv. & Time & F1 & Mimic & False al. \\
+\midrule
+Secure aggr. (Sec.~\ref{sec:secagg}) & 1{,}053 & 1{,}053 & 796 & 86.8 & 60.4 & 0.78 \\
+(i) Split-only replies & 1{,}053 & 0.34 & 898 & 86.8 & 60.4 & 0.78 \\
+(ii) Hist.\ subtraction & 537 & 0.34 & 376 & 86.6 & 60.6 & 0.76 \\
+(iii) Used bins only & 278 & 0.34 & 390 & 86.6 & 60.6 & 0.76 \\
+(iv) 8-bit gradients & 139 & 0.34 & 412 & 86.8 & 60.2 & 0.77 \\
+\bottomrule
+\end{tabular}
+\end{table}

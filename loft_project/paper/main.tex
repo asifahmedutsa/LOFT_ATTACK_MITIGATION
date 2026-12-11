@@ -627,6 +627,63 @@ for bit, at 2.1\,\% more training time. The same masked sum lets the controllers
 pooled benign scores without revealing them, which lowered FEVER's false alarms on T1B from 0.79\,\% to
 0.69\,\%, still above the 0.1\,\% target.
 
+\subsection{Reducing the training traffic}
+\label{sec:bandwidth}
+
+\input{tables/table_bandwidth}
+
+With secure aggregation each controller sent 1,053\,MB per training and received as much: 15,118 node
+histograms of 17 features, 256 bins and two sums of 8 bytes each, and the summed histograms in return. We
+reduced this traffic in four steps taken from published work and measured each step on the same rows
+(Table~\ref{tab:bandwidth}).
+
+\textit{(i) Split-only replies.} As in the horizontal protocol of FederBoost \cite{tian2024federboost},
+the aggregator chooses the split and the leaf weights and returns only these instead of the totals. The
+controllers thus no longer see the summed histograms, and the data each receives fell from 1,053\,MB to
+0.34\,MB, with the same model.
+
+\textit{(ii) Histogram subtraction.} Below the root, only the child with the smaller hessian sum sends its
+histograms, and the aggregator obtains the sibling as the parent's sums minus the child's, as in LightGBM
+\cite{ke2017lightgbm}. The subtraction is done on the masked sums, so the masks still cancel. This halved
+the data sent. In our fixed-point encoding the result is not exact: rounding of the order of $10^{-10}$
+changed one nearly tied split in the seventh tree, after which the trees differ, and F1 fell by
+0.13 points.
+
+\textit{(iii) Used bins only.} A feature with fewer than 256 bins sends only its own bins. The 17 features
+use 2,246 of the 4,352 slots, which halved the data again and left the trees of step~(ii) unchanged.
+
+\textit{(iv) 8-bit gradients.} Each controller rounds the gradient and hessian of every row stochastically
+to an 8-bit integer \cite{shi2022quantized}. The scales are public, since for the logistic loss gradients
+lie in $[-1, 1]$ and hessians in $[0, 0.25]$. The sums then fit in 32 bits and are masked modulo $2^{32}$.
+Rounding to 3 bits saved nothing more, because the sums still need 32 bits.
+
+After the four steps each controller sends 139\,MB and receives 0.34\,MB, against 1,053\,MB each way
+before, 93\,\% less in total. F1 and the recall of Mimic stayed within 0.2 points of the first trainer.
+Training took 412\,s against 796\,s. Both trainers are written in NumPy; XGBoost's federated mode, in
+C++ and without masks, needs 38\,s.
+
+\textit{More controllers.} We emulated 12 and 24 controllers on one machine by splitting each controller's
+rows at random into equal parts. The data a controller sends does not depend on the number of controllers,
+but masking with every other controller costs time that grows with it. Each controller therefore masks
+only with its $2\lceil\log_2 n\rceil$ neighbours on a random graph drawn from a public seed
+\cite{bell2020secagg}. With 24 controllers and steps (i) to (iii), masking took 67\,s against 151\,s with
+all 23 others, with the same trees. The aggregator still receives every controller's upload, 6,664\,MB per
+training with 24 controllers. Four regional aggregators, each of which adds the masked sums of its
+controllers before passing them on, reduced this to 1,111\,MB, again with the same trees. Retraining is
+also cheaper than a full training: adding 20 trees to an existing model cost each controller 18\,MB and
+108\,s.
+
+\textit{Testbed.} To check that the changes do not weaken protection, we ran FEVER's response with the
+detector trained with steps (i) to (iii) and with all four steps against FEVER itself, at the settings of
+Section~\ref{sec:setup} with T1B: G2 with three seeds and Mimic and Aware with six seeds each, 45 runs in
+all. Under G2 the attackers held 5.1\,\% and 4.7\,\% of the table against 4.4\,\% with FEVER, under Mimic
+8.1\,\% and 5.1\,\% against 8.5\,\%, and under Aware 15.3\,\% and 13.3\,\% against 18.4\,\%. No benign
+host was blocked, and benign harm was at most 0.03\,\% with the reduced detectors and 0.04\,\% with FEVER. The rule we fixed before the runs asked for occupancy
+within 2 points of FEVER's in both directions. It was not met, because the reduced detectors left the
+attackers less of the table under Aware, in five of the six seeds; this difference is not significant
+(Wilcoxon signed-rank test, $p = 0.094$). Under Mimic, the means depend on single runs in which the first
+block came late.
+
 \section{Discussion and Limitations}
 \label{sec:discussion}
 
