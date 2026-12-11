@@ -1,4 +1,5 @@
-"""Draws figs/architecture.pdf, FEVER's architecture as tested in the final campaign
+"""Draws figs/architecture.pdf, FEVER's architecture as tested in the final campaign, with a note for the secure
+training mode (fl/fever_secagg.py)
 (results/v21/exported/ens_config_fl_ll.json, loftbench/defenses.py EvictBlock, testbed/loft_ryu_app.py).
 
     ~/.venvs/loft/bin/python paper/figs/make_architecture.py
@@ -39,7 +40,7 @@ def arrow(x0, y0, x1, y1, text=None, dx=0, dy=1.2, both=False):
 
 # Federated training (left).
 box(1, 1, 50, 53, None, dashed=True)
-ax.text(26, 50.6, "Federated training (offline)", ha="center", fontsize=8, weight="bold")
+ax.text(26, 50.6, "Federated training (before deployment)", ha="center", fontsize=8, weight="bold")
 for i, (c, seen) in enumerate((("C1", "univ2: G1, Mimic"), ("C2", "univ2: G2, Spoof"), ("C3", "bigFlows: G3, Pulse"))):
     y = 39 - i * 10.5
     box(4, y, 20, 8.5, f"Controller {c}\n{seen}", size=6.8)
@@ -47,8 +48,10 @@ for i, (c, seen) in enumerate((("C1", "univ2: G1, Mimic"), ("C2", "univ2: G2, Sp
 box(30, 19, 18, 16, "Aggregator\nsums per-bin\ngradient and\nhessian histograms", size=6.8)
 box(4, 3, 44, 8, "Shared XGBoost detector (300 trees, depth 6)\nthreshold: 0.1 % false alarms on benign runs",
     size=6.8)
-arrow(39, 19, 39, 11)
-ax.text(5, 13.4, "no rows or labels leave a controller", ha="left", fontsize=6.3, style="italic")
+arrow(45.5, 19, 45.5, 11)
+ax.text(5, 15.0, "no rows or labels leave a controller", ha="left", fontsize=6.3, style="italic")
+ax.text(5, 12.4, "secure mode: masked 8-bit sums; only splits returned", ha="left", fontsize=6.3,
+        style="italic")
 
 # Online loop (right): three columns, three rows.
 box(55, 1, 86, 53, None, dashed=True)

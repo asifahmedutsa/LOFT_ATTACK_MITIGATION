@@ -49,8 +49,10 @@ kept 84\,\% of new connections working against 21\,\% to 46\,\%; 25 of 33 tests 
 Federated training raised the recall on an attack that only another controller had seen from 0.2\,\% to
 61\,\%. In a secure training mode, pairwise masks hide each controller's sums and the aggregator returns
 only the chosen splits; this mode cut each controller's training traffic from 1,053\,MB in each direction
-to 139\,MB sent, and in 45 further runs its detector protected the table as well as FEVER's. However, no method stopped a slow attack with spoofed sources, and attackers that stay below
-FEVER's volume limit were not blocked.
+to 139\,MB sent, and in 45 further runs its detector protected the table at least as well as FEVER's.
+However, no method stopped a slow attack with spoofed sources, attackers that stay below FEVER's volume
+limit were not blocked, and a training run on the controller's machine during an attack delayed or
+prevented the blocks.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -111,11 +113,12 @@ contributions of this paper are as follows:
   that FEVER does not stop, and six further studies: benign flash crowds, a block condition on
   kept-alive flows that stops FEVER from blocking a single-host crowd, an attacker that opens new flows
   instead of refreshing them, up to eight colluding attackers,
-  the sensitivity to FEVER's settings, and secure aggregation of the exchanged histograms.
+  the sensitivity to FEVER's settings, and a training that runs during an attack
+  (Section~\ref{sec:trainload}).
 \item A secure training mode with low traffic: pairwise masking with split-only replies, protected against
   an aggregator that deviates from the protocol, which reduces each controller's training traffic by 93\,\%
   and whose detector protected the table on the testbed as well as FEVER's
-  (Sections~\ref{sec:bandwidth} and~\ref{sec:deviate}).
+  (Sections~\ref{sec:secagg} to~\ref{sec:deviate}).
 \end{itemize}
 
 The rest of the paper is organised as follows. Section~\ref{sec:background} describes flow tables, the
@@ -265,12 +268,13 @@ Section~\ref{sec:deviate} an aggregator that does not.
 \begin{figure*}[t]
 \centering
 \includegraphics[width=\textwidth]{figs/architecture.pdf}
-\caption{Architecture of FEVER.}
+\caption{Architecture of FEVER. In the secure training mode (Sections~\ref{sec:secagg} to~\ref{sec:deviate})
+the controllers mask their sums, the aggregator returns only the chosen splits, and every reply is signed.}
 \label{fig:arch}
 \end{figure*}
 
-Fig.~\ref{fig:arch} shows the architecture of FEVER. It has an offline part, run once by all controllers
-together, and an online part, run by each controller for each of its switches. In the offline part,
+Fig.~\ref{fig:arch} shows the architecture of FEVER. It has an offline part, run by all controllers together
+before deployment and again when they retrain, and an online part, run by each controller for each of its switches. In the offline part,
 each controller records labelled flow entries on its own network, computes their features, and takes
 part in the federated training of one XGBoost detector through an aggregator. The aggregator sees only
 the summed histograms. Each controller then sets its decision threshold on its own benign recordings.
@@ -779,7 +783,11 @@ controllers two of them expose the third. The controllers cannot check that the 
 split, and they cannot tell false histograms from a controller (Section~\ref{sec:poison}). With hundreds
 of controllers, the signatures exchanged for every reply would grow with the square of their number;
 conditional secure aggregation \cite{pasquini2022eluding}, which derives the masks from the received reply,
-avoids this round.
+avoids this round. The secure mode is also slower: our NumPy trainer took 439\,s with three
+controllers, against 38\,s for XGBoost's federated mode, which adds to the time to protection of
+Section~\ref{sec:ttp}. While it runs, the detector in use keeps working, but on the testbed a training on
+the controller's machine weakened the response (Section~\ref{sec:trainload}), so in practice it needs
+hardware apart from the controller's.
 
 \section{Conclusion}
 \label{sec:conclusion}
