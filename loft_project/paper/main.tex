@@ -260,7 +260,8 @@ new flows per burst, the gap between bursts, the packet sizes, and whether it us
 pool of addresses or spoofed sources. One variant (EVX) also knows FEVER's volume limit. Switches and
 controllers are trusted. Each controller manages its own network and keeps its traffic recordings
 private; the controllers and the aggregator follow the training protocol but may inspect what they
-receive. Section~\ref{sec:poison} examines a controller that does not follow the protocol, and
+receive. Their messages travel over TLS with certificates on both sides, so that outsiders can neither
+read nor change them. Section~\ref{sec:poison} examines a controller that does not follow the protocol, and
 Section~\ref{sec:deviate} an aggregator that does not.
 
 \subsection{Overview}
@@ -723,6 +724,17 @@ training. The hardened protocol gave the same trees as the 8-bit model of Sectio
 so the 45 testbed runs apply to it. The extra signature round raised the training time from 412\,s to
 439\,s with three controllers and from 431\,s to 531\,s with 24, and a training with a controller that
 dropped out midway finished all 300 trees.
+
+Our trainer first exchanged Python objects in Python's own serialised form over unencrypted local
+connections, so that an aggregator could have sent a message that runs code on a controller and read its
+rows directly, past every mask. It now runs each link over TLS 1.3 with certificates on both sides, the
+receiver checks that the certificate names the party the message claims to come from, and messages have
+a fixed format, a JSON header with raw byte blocks, that carries only data. A certificate from another
+authority, a server posing as the aggregator and a controller claiming another's rank were all refused.
+In the six full trainings we repeated, the trees stayed the same. The data a controller received grew
+from 0.79\,MB to 1.28\,MB with the hardened protocol, because the replies are now text, and with three
+controllers the training took 384\,s against 439\,s, after we switched off the delay that TCP adds to
+small packets.
 
 \subsection{Training during an attack}
 \label{sec:trainload}

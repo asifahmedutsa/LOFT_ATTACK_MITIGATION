@@ -1,0 +1,43 @@
+{
+ "name": "att_isolate_h1",
+ "controllers": 3,
+ "regions": 0,
+ "qbits": 8,
+ "subtraction": true,
+ "used_bins": true,
+ "graph": "auto",
+ "drop": "",
+ "init": "",
+ "hardened": true,
+ "attack": "isolate@2",
+ "transport": "TLS 1.3, mutual",
+ "trees": 0,
+ "seconds": 2.5,
+ "model_sha256": null,
+ "max_controller_sent": null,
+ "max_controller_received": null,
+ "max_mask_seconds": null,
+ "detections": [
+  {
+   "client": "C1",
+   "rank": 0,
+   "detected": "reply 3: 1 live controllers, a sum would reveal too much"
+  },
+  {
+   "client": "C2",
+   "rank": 1,
+   "detected": "reply 3: controllers [0] did not sign the same replies"
+  },
+  {
+   "client": "C3",
+   "rank": 2,
+   "detected": "reply 3: controllers [0] did not sign the same replies"
+  }
+ ],
+ "exit_codes": [
+  3,
+  3,
+  3,
+  0
+ ]
+}

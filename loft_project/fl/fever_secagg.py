@@ -38,6 +38,14 @@ Hardened protocol (FSA_HARDEN=1, 11 December 2026), for an aggregator that may d
 - FSA_ATTACK isolate@M, inconsistent@M or keyswap makes the aggregator deviate (tests); with FSA_HARDEN=0
   the same attacks show what the default protocol gives away.
 
+Transport (12 December 2026): every link runs over TLS 1.3 with certificates on both sides, issued by one
+certificate authority for the training (here created by main in a private temporary directory; in a
+deployment each party creates its own key and the operators certify it). The receiving side checks that
+the certificate names the party the message claims to come from (controller-i, region-r, aggregator).
+Messages use a fixed format, a JSON header with raw byte blocks, so a received message is only ever
+data; Python's pickle is not used. Key shares (default protocol) are encrypted with the sender's rank as
+the nonce, so the two directions of a pair never reuse a nonce under the same key.
+
 Options (environment): FSA_N controllers (3 or a multiple of 3: each of C1-C3 split into equal random
 parts), FSA_REGIONS regional aggregators between the controllers and the top aggregator (masks span all
 controllers, so regional sums stay masked), FSA_QBITS b (gradients and hessians rounded stochastically to
@@ -52,9 +60,12 @@ import json
 import math
 import multiprocessing as mp
 import os
-import pickle
 import secrets
+import shutil
+import socket
+import ssl
 import sys
+import tempfile
 import time
 
 import numpy as np
@@ -80,7 +91,6 @@ ATTACK_KIND, ATTACK_AT = (ATTACK.split("@") + ["2"])[:2] if ATTACK else ("", "-1
 ATTACK_AT = int(ATTACK_AT)
 T_MIN = N // 2 + 1                                       # fewest live controllers a sum may cover
 PARAMS = dict(eta=0.1, max_depth=6, reg_lambda=1.0, min_child_weight=1.0, max_bin=256)
-AUTH = b"fever-secagg"
 SCALE = 2.0 ** 40
 PRIME = 2 ** 521 - 1
 D = len(GRID)
@@ -208,14 +218,72 @@ def mask_vec(u, keys, rank, msg):
     return out
 
 
-# ---- messages (every message is a pickled object; bytes counted on both ends) ----
+# ---- messages: a JSON header and raw byte blocks, never code; bytes counted on both ends ----
+
+def pack(obj):
+    """None, bool, int, float, str, bytes, tuple, list and dict (any of these keys) to bytes."""
+    blobs = []
+
+    def enc(o):
+        if o is None or isinstance(o, (bool, int, float, str)):
+            return o
+        if isinstance(o, np.generic):
+            return enc(o.item())
+        if isinstance(o, (bytes, bytearray)):
+            blobs.append(bytes(o))
+            return {"$b": len(blobs) - 1}
+        if isinstance(o, tuple):
+            return {"$t": [enc(x) for x in o]}
+        if isinstance(o, list):
+            return [enc(x) for x in o]
+        if isinstance(o, dict):
+            if all(isinstance(k, str) and not k.startswith("$") for k in o):
+                return {k: enc(v) for k, v in o.items()}
+            return {"$d": [[enc(k), enc(v)] for k, v in o.items()]}
+        raise TypeError(f"cannot send {type(o).__name__}")
+
+    head = json.dumps({"m": enc(obj), "n": [len(b) for b in blobs]}, separators=(",", ":")).encode()
+    return len(head).to_bytes(4, "big") + head + b"".join(blobs)
+
+
+def unpack(b):
+    hl = int.from_bytes(b[:4], "big")
+    head = json.loads(b[4:4 + hl])
+    lens = head["n"]
+    if not all(isinstance(x, int) and x >= 0 for x in lens) or 4 + hl + sum(lens) != len(b):
+        raise ValueError("block lengths do not match the message")
+    blobs, p = [], 4 + hl
+    for x in lens:
+        blobs.append(b[p:p + x])
+        p += x
+
+    def dec(o):
+        if isinstance(o, list):
+            return [dec(x) for x in o]
+        if isinstance(o, dict):
+            if len(o) == 1 and next(iter(o)).startswith("$"):
+                k, v = next(iter(o.items()))
+                if k == "$b" and isinstance(v, int) and not isinstance(v, bool) and 0 <= v < len(blobs):
+                    return blobs[v]
+                if k == "$t" and isinstance(v, list):
+                    return tuple(dec(x) for x in v)
+                if k == "$d" and isinstance(v, list):
+                    return {dec(a): dec(c) for a, c in v}
+                raise ValueError(f"unknown tag {k}")
+            if any(k.startswith("$") for k in o):
+                raise ValueError("tag in a plain dict")
+            return {k: dec(v) for k, v in o.items()}
+        return o
+
+    return dec(head["m"])
+
 
 class Link:
     def __init__(self, conn):
         self.c, self.sent, self.recv = conn, 0, 0
 
     def send(self, obj):
-        b = pickle.dumps(obj, protocol=pickle.HIGHEST_PROTOCOL)
+        b = pack(obj)
         self.c.send_bytes(b)
         self.sent += len(b)
 
@@ -223,15 +291,116 @@ class Link:
         b = self.c.recv_bytes()
         self.recv += len(b)
         self.last = b
-        return pickle.loads(b)
+        try:
+            return unpack(b)
+        except (ValueError, TypeError, KeyError, IndexError) as e:
+            raise Abort(f"malformed message ({e})")
+
+    def peer(self):
+        return self.c.peer()
+
+
+# ---- transport: TLS 1.3, certificates on both sides ----
+
+def make_pki(parties):
+    """A certificate authority and a certificate for each party, in a private temporary directory."""
+    import datetime
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import NameOID
+    d = tempfile.mkdtemp(prefix="fevsa-pki-")
+    now = datetime.datetime.now(datetime.timezone.utc)
+    ca_key = ec.generate_private_key(ec.SECP256R1())
+    ca_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "fever-training-ca")])
+    ca = (x509.CertificateBuilder().subject_name(ca_name).issuer_name(ca_name).public_key(ca_key.public_key())
+          .serial_number(x509.random_serial_number()).not_valid_before(now)
+          .not_valid_after(now + datetime.timedelta(days=1))
+          .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True).sign(ca_key, hashes.SHA256()))
+    pki = {"ca": f"{d}/ca.pem", "dir": d}
+    open(pki["ca"], "wb").write(ca.public_bytes(serialization.Encoding.PEM))
+    for p in parties:
+        key = ec.generate_private_key(ec.SECP256R1())
+        cert = (x509.CertificateBuilder().subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, p)]))
+                .issuer_name(ca_name).public_key(key.public_key()).serial_number(x509.random_serial_number())
+                .not_valid_before(now).not_valid_after(now + datetime.timedelta(days=1))
+                .add_extension(x509.SubjectAlternativeName([x509.DNSName(p)]), critical=False)
+                .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+                .sign(ca_key, hashes.SHA256()))
+        open(f"{d}/{p}.pem", "wb").write(cert.public_bytes(serialization.Encoding.PEM))
+        fd = os.open(f"{d}/{p}.key", os.O_WRONLY | os.O_CREAT, 0o600)
+        os.write(fd, key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                       serialization.NoEncryption()))
+        os.close(fd)
+        pki[p] = (f"{d}/{p}.pem", f"{d}/{p}.key")
+    return pki
+
+
+def tls_context(pki, me, server):
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER if server else ssl.PROTOCOL_TLS_CLIENT)
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_3
+    ctx.verify_mode = ssl.CERT_REQUIRED
+    ctx.load_verify_locations(pki["ca"])
+    ctx.load_cert_chain(*pki[me])
+    return ctx
+
+
+class Conn:
+    """One TLS connection carrying length-prefixed messages."""
+
+    def __init__(self, sock):
+        self.s = sock
+        self.s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)   # replies are small; no Nagle wait
+
+    def send_bytes(self, b):
+        if len(b) < 1 << 20:                            # one TLS record for a small message
+            self.s.sendall(len(b).to_bytes(8, "big") + b)
+        else:
+            self.s.sendall(len(b).to_bytes(8, "big"))
+            self.s.sendall(b)
+
+    def _read(self, n):
+        buf = bytearray(n)
+        view, got = memoryview(buf), 0
+        while got < n:
+            k = self.s.recv_into(view[got:], n - got)
+            if not k:
+                raise EOFError("connection closed")
+            got += k
+        return bytes(buf)
+
+    def recv_bytes(self):
+        return self._read(int.from_bytes(self._read(8), "big"))
+
+    def peer(self):
+        """The common name in the other side's certificate (verified against the training's authority)."""
+        subject = self.s.getpeercert()["subject"]
+        return next(v for rdn in subject for k, v in rdn if k == "commonName")
+
+
+class Server:
+    def __init__(self, pki, me, backlog=128):
+        self.sock = socket.create_server(("127.0.0.1", 0), backlog=backlog)
+        self.address, self.pki, self.me, self.ctx = self.sock.getsockname(), pki, me, None
+
+    def accept(self):
+        if self.ctx is None:                            # created in the process that accepts
+            self.ctx = tls_context(self.pki, self.me, True)
+        s, _ = self.sock.accept()
+        return Conn(self.ctx.wrap_socket(s, server_side=True))
+
+
+def connect(address, pki, me, server_name):
+    s = socket.create_connection(address)
+    return Conn(tls_context(pki, me, False).wrap_socket(s, server_hostname=server_name))
 
 
 # ---- controller ----
 
-def controller(name, rank, path, address, q, sign_sk=None, roster=None):
+def controller(name, rank, path, address, q, sign_sk=None, roster=None, pki=None, server_name="aggregator"):
     """roster: every controller's Ed25519 public key, installed at setup (used when HARDEN)."""
     try:
-        _controller(name, rank, path, address, q, sign_sk, roster)
+        _controller(name, rank, path, address, q, sign_sk, roster, pki, server_name)
     except Abort as e:
         q.put(dict(client=name, rank=rank, detected=str(e)))
         q.close()
@@ -244,8 +413,7 @@ def controller(name, rank, path, address, q, sign_sk=None, roster=None):
         os._exit(4)
 
 
-def _controller(name, rank, path, address, q, sign_sk, roster):
-    from multiprocessing.connection import Client
+def _controller(name, rank, path, address, q, sign_sk, roster, pki, server_name):
     from cryptography.exceptions import InvalidSignature
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
     from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
@@ -253,7 +421,7 @@ def _controller(name, rank, path, address, q, sign_sk, roster):
     z = np.load(path)
     X, y = z["X"], z["y"].astype(np.float64)
     n = len(y)
-    up = Link(Client(address, authkey=AUTH))
+    up = Link(connect(address, pki, f"controller-{rank}", server_name))
     sk = X25519PrivateKey.generate()
     from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
     pub = sk.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
@@ -283,11 +451,12 @@ def _controller(name, rank, path, address, q, sign_sk, roster):
     if not HARDEN:
         secret = int.from_bytes(raw(sk), "big")
         shares = shamir_split(secret, [j + 1 for j in nbrs], t)
-        ct = {j: ChaCha20Poly1305(skeys[j]).encrypt(bytes(12), shares[j + 1].to_bytes(66, "big"),
+        ct = {j: ChaCha20Poly1305(skeys[j]).encrypt(rank.to_bytes(12, "big"), shares[j + 1].to_bytes(66, "big"),
                                                     bytes([rank % 256])) for j in nbrs}
         up.send(("SHARES", rank, ct))
         got = up.get()["shares"]                        # owner -> ciphertext of my share of its key
-        held = {o: int.from_bytes(ChaCha20Poly1305(skeys[o]).decrypt(bytes(12), c, bytes([o % 256])), "big")
+        held = {o: int.from_bytes(ChaCha20Poly1305(skeys[o]).decrypt(o.to_bytes(12, "big"), c, bytes([o % 256])),
+                                  "big")
                 for o, c in got.items()}
     drop_at = int(DROP.split("@")[1]) if DROP and DROP.split("@")[0] == name else None
     rng = np.random.default_rng([SEED, rank])
@@ -411,15 +580,23 @@ def _controller(name, rank, path, address, q, sign_sk, roster):
 
 # ---- regional aggregator: sums its controllers' masked vectors, relays everything else ----
 
-def region(rid, listener, members, top_address, q):
-    from multiprocessing.connection import Client
-    up = Link(Client(top_address, authkey=AUTH))
+def region(rid, listener, members, top_address, q, pki):
+    try:
+        _region(rid, listener, members, top_address, q, pki)
+    except (Abort, EOFError, OSError) as e:
+        q.put(dict(client=f"region{rid}", aborted=str(e) or type(e).__name__))
+
+
+def _region(rid, listener, members, top_address, q, pki):
+    up = Link(connect(top_address, pki, f"region-{rid}", "aggregator"))
     up.send(("REGION", rid))
     kids, live = [], {}
     for _ in members:
         lk = Link(listener.accept())
         kids.append(lk)
         m = lk.get()                                    # HELLO, forwarded one by one
+        if lk.peer() != f"controller-{m[1]}" or m[1] not in members:
+            raise Abort(f"HELLO for controller {m[1]} from {lk.peer()}")
         live[m[1]] = lk
         up.send(("C", {m[1]: m}, []))
     while True:
@@ -465,7 +642,10 @@ class Children:
             by = {}
             for _ in range(regions):
                 lk = Link(listener.accept())
-                by[lk.get()[1]] = lk                    # REGION id
+                rid = lk.get()[1]                       # REGION id
+                if lk.peer() != f"region-{rid}":
+                    raise Abort(f"REGION {rid} from {lk.peer()}")
+                by[rid] = lk
             self.links = [by[r] for r in range(regions)]
             for lk, mem in zip(self.links, members):
                 for _ in mem:
@@ -475,6 +655,8 @@ class Children:
             for _ in range(n):
                 lk = Link(listener.accept())
                 m = lk.get()
+                if lk.peer() != f"controller-{m[1]}":
+                    raise Abort(f"HELLO for controller {m[1]} from {lk.peer()}")
                 self.ctrl[m[1]] = lk
                 self.hello[m[1]] = m
         self.live = set(range(n))
@@ -579,8 +761,9 @@ def _aggregator(listener, n, members, out, q, st):
                     a, b = (o, j)
                     k_in = pair_keys(ska, pubs[a])[1]
                     k_out = pair_keys(ska, pubs[b])[1]
+                    nonce = o.to_bytes(12, "big")
                     c = ChaCha20Poly1305(k_out).encrypt(
-                        bytes(12), ChaCha20Poly1305(k_in).decrypt(bytes(12), c, bytes([o % 256])), bytes([o % 256]))
+                        nonce, ChaCha20Poly1305(k_in).decrypt(nonce, c, bytes([o % 256])), bytes([o % 256]))
                 per[j]["shares"][o] = c
         ch.reply(None, per)
     dropped = set()
@@ -852,13 +1035,13 @@ def _aggregator(listener, n, members, out, q, st):
 
 
 def main(name):
-    from multiprocessing.connection import Listener
     os.makedirs(OUT, exist_ok=True)
     paths = split_data(N)
     nm = names(N)
     ctx = mp.get_context("fork")
     q = ctx.Queue()
-    top = Listener(("127.0.0.1", 0), authkey=AUTH, backlog=128)
+    pki = make_pki(["aggregator"] + [f"region-{r}" for r in range(REGIONS)] + [f"controller-{i}" for i in range(N)])
+    top = Server(pki, "aggregator")
     out = f"{OUT}/{name}.json"
     if os.path.exists(out):
         os.remove(out)
@@ -872,30 +1055,31 @@ def main(name):
     addr = {}
     if REGIONS:
         for r, mem in enumerate(members):
-            ls = Listener(("127.0.0.1", 0), authkey=AUTH, backlog=128)
-            procs.append(ctx.Process(target=region, args=(r, ls, mem, top.address, q)))
+            ls = Server(pki, f"region-{r}")
+            procs.append(ctx.Process(target=region, args=(r, ls, mem, top.address, q, pki)))
             for i in mem:
-                addr[i] = ls.address
+                addr[i] = (ls.address, f"region-{r}")
     else:
-        addr = {i: top.address for i in range(N)}
+        addr = {i: (top.address, "aggregator") for i in range(N)}
     procs[0].start()
     for p in procs[1:]:
         p.start()
         time.sleep(0.2)
-    cs = [ctx.Process(target=controller, args=(nm[i], i, paths[nm[i]], addr[i], q, signers[i], roster))
-          for i in range(N)]
+    cs = [ctx.Process(target=controller, args=(nm[i], i, paths[nm[i]], addr[i][0], q, signers[i], roster, pki,
+                                               addr[i][1])) for i in range(N)]
     for p in cs:
         p.start()
     for p in cs + procs:
         p.join()
     secs = time.time() - t0
+    shutil.rmtree(pki["dir"], ignore_errors=True)
     info = []
     while not q.empty():
         info.append(q.get())
     m = json.load(open(out)) if os.path.exists(out) else None
     ctrl = [r for r in info if r["client"].startswith("C") and "sent" in r]
     log = dict(name=name, controllers=N, regions=REGIONS, qbits=QBITS, subtraction=SUB, used_bins=USED,
-               graph=GRAPH, drop=DROP, init=INIT, hardened=HARDEN, attack=ATTACK,
+               graph=GRAPH, drop=DROP, init=INIT, hardened=HARDEN, attack=ATTACK, transport="TLS 1.3, mutual",
                trees=len(m["trees"]) if m else 0, seconds=round(secs, 1),
                model_sha256=hashlib.sha256(json.dumps(m["trees"]).encode()).hexdigest() if m else None,
                max_controller_sent=max((r["sent"] for r in ctrl), default=None),
