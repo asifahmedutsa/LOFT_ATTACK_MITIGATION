@@ -1,0 +1,5 @@
+certificate from another authority: refused by the controller's side too (SSLCertVerificationError)
+server posing as the aggregator: refused by the controller (SSLCertVerificationError)
+accepted controller-0 claiming rank 0: identity matches
+accepted controller-1 claiming rank 0: identity does not match, rejected
+refused by the aggregator: SSLError

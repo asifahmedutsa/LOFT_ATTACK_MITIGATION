@@ -38,8 +38,6 @@ try:
 except Exception as e:
     print(f"certificate from another authority: refused by the controller's side too ({type(e).__name__})")
 t.join(10)
-fake = f.Server(good, "controller-1")
-threading.Thread(target=lambda: _try(fake), daemon=True).start()
 
 
 def _try(s):
@@ -49,6 +47,8 @@ def _try(s):
         pass
 
 
+fake = f.Server(good, "controller-1")
+threading.Thread(target=lambda: _try(fake), daemon=True).start()
 try:
     f.connect(fake.address, good, "controller-0", "aggregator")
     print("server posing as the aggregator: NOT refused")

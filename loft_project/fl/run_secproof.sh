@@ -28,7 +28,7 @@ run f12_drop  FSA_N=12 FSA_DROP=C2.1@900
 PYTHONPATH=fl $PY fl/test_secagg_certs.py > $R/cert_test.txt 2>&1
 # packet capture: new transport, then the transport before TLS (control)
 TMP=$(mktemp -d)
-git show 53bc7c7:fl/fever_secagg.py > "$TMP/fever_secagg_old.py"
+git show 53bc7c7:./fl/fever_secagg.py > "$TMP/fever_secagg_old.py"
 cap() { local name=$1 script=$2; shift 2
         sudo -n tcpdump -i lo -U -s 0 -w "$TMP/$name.pcap" tcp > /dev/null 2>&1 & local tp=$!
         sleep 2

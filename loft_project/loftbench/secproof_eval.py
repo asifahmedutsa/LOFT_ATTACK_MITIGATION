@@ -247,10 +247,11 @@ def main():
         rows = allrows["a12_drop"][0]
         miss = [x for x in rows if x.get("missing")]
         if miss:
-            L += ["", f"Dropout (a12_drop): controller {miss[0]['missing']} left before message "
-                  f"{miss[0]['message']}; the sum of the {len(miss[0]['subset']) if miss else 0} vectors received "
-                  "for that message hides the survivors' data (included above), and the resend's total equals the "
-                  "survivors' true sum."]
+            got = len(load("a12_drop")[2]["vec"])
+            L += ["", f"Dropout (a12_drop): controller {[int(x) for x in miss[0]['missing']]} left before message "
+                  f"{miss[0]['message']}; the sum of the {got} vectors received for that message, and every arc of "
+                  "them, hides the survivors' data (included above), and the resend's total equals the survivors' "
+                  "true sum."]
     # P4
     ref3 = json.load(open("results/fevsa/n3_all_log.json"))["model_sha256"]
     ref24 = json.load(open("results/fevsa/n24_all_log.json"))["model_sha256"]

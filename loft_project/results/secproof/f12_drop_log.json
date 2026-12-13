@@ -1,0 +1,294 @@
+{
+ "name": "f12_drop",
+ "controllers": 12,
+ "regions": 0,
+ "qbits": 0,
+ "subtraction": true,
+ "used_bins": true,
+ "graph": "ring",
+ "drop": "C2.1@900",
+ "init": "",
+ "hardened": false,
+ "simple": true,
+ "attack": "",
+ "transport": "TLS 1.3, mutual",
+ "trees": 300,
+ "seconds": 381.4,
+ "model_sha256": "65e8cb8c20f74ea1963645bbdf41135f1d47500fb84a00004106b0d517cee42f",
+ "max_controller_sent": 279330287,
+ "max_controller_received": 769377,
+ "max_mask_seconds": 6.89,
+ "detections": [],
+ "parties": [
+  {
+   "client": "aggregator",
+   "received": 3216547592,
+   "sent": 8870641,
+   "data_messages": 1807,
+   "rounds": 1809,
+   "recover_seconds": 0.0,
+   "drops": [
+    {
+     "controllers": [
+      4
+     ],
+     "message": 900
+    }
+   ],
+   "recovery_checks": [],
+   "dropped": [
+    4
+   ],
+   "graph_degree": 2,
+   "threshold": 2,
+   "vector_values": 2246,
+   "attack": {}
+  },
+  {
+   "client": "C1.1",
+   "rank": 0,
+   "rows": 90862,
+   "seconds": 380.9,
+   "mask_seconds": 6.89,
+   "data_messages": 1807,
+   "rounds": 1807,
+   "sent": 279330285,
+   "received": 769377,
+   "neighbours": 2,
+   "checked_replies": 0,
+   "reply_keys": [
+    "base_margin",
+    "bounds",
+    "drop",
+    "level",
+    "restart",
+    "wide"
+   ]
+  },
+  {
+   "client": "C1.2",
+   "rank": 1,
+   "rows": 90862,
+   "seconds": 380.9,
+   "mask_seconds": 5.5,
+   "data_messages": 1807,
+   "rounds": 1807,
+   "sent": 279330285,
+   "received": 769377,
+   "neighbours": 2,
+   "checked_replies": 0,
+   "reply_keys": [
+    "base_margin",
+    "bounds",
+    "drop",
+    "level",
+    "restart",
+    "wide"
+   ]
+  },
+  {
+   "client": "C1.3",
+   "rank": 2,
+   "rows": 90862,
+   "seconds": 380.9,
+   "mask_seconds": 6.48,
+   "data_messages": 1807,
+   "rounds": 1807,
+   "sent": 279330285,
+   "received": 769377,
+   "neighbours": 2,
+   "checked_replies": 0,
+   "reply_keys": [
+    "base_margin",
+    "bounds",
+    "drop",
+    "level",
+    "restart",
+    "wide"
+   ]
+  },
+  {
+   "client": "C1.4",
+   "rank": 3,
+   "rows": 90861,
+   "seconds": 380.9,
+   "mask_seconds": 5.02,
+   "data_messages": 1807,
+   "rounds": 1807,
+   "sent": 279330285,
+   "received": 769377,
+   "neighbours": 2,
+   "checked_replies": 0,
+   "reply_keys": [
+    "base_margin",
+    "bounds",
+    "drop",
+    "level",
+    "restart",
+    "wide"
+   ]
+  },
+  {
+   "client": "C2.2",
+   "rank": 5,
+   "rows": 97596,
+   "seconds": 380.9,
+   "mask_seconds": 5.11,
+   "data_messages": 1807,
+   "rounds": 1807,
+   "sent": 279330285,
+   "received": 769377,
+   "neighbours": 2,
+   "checked_replies": 0,
+   "reply_keys": [
+    "base_margin",
+    "bounds",
+    "drop",
+    "level",
+    "restart",
+    "wide"
+   ]
+  },
+  {
+   "client": "C2.3",
+   "rank": 6,
+   "rows": 97596,
+   "seconds": 380.9,
+   "mask_seconds": 5.1,
+   "data_messages": 1807,
+   "rounds": 1807,
+   "sent": 279330285,
+   "received": 769377,
+   "neighbours": 2,
+   "checked_replies": 0,
+   "reply_keys": [
+    "base_margin",
+    "bounds",
+    "drop",
+    "level",
+    "restart",
+    "wide"
+   ]
+  },
+  {
+   "client": "C2.4",
+   "rank": 7,
+   "rows": 97596,
+   "seconds": 380.9,
+   "mask_seconds": 5.12,
+   "data_messages": 1807,
+   "rounds": 1807,
+   "sent": 279330285,
+   "received": 769377,
+   "neighbours": 2,
+   "checked_replies": 0,
+   "reply_keys": [
+    "base_margin",
+    "bounds",
+    "drop",
+    "level",
+    "restart",
+    "wide"
+   ]
+  },
+  {
+   "client": "C3.1",
+   "rank": 8,
+   "rows": 115453,
+   "seconds": 380.9,
+   "mask_seconds": 3.5,
+   "data_messages": 1807,
+   "rounds": 1807,
+   "sent": 279330285,
+   "received": 769377,
+   "neighbours": 2,
+   "checked_replies": 0,
+   "reply_keys": [
+    "base_margin",
+    "bounds",
+    "drop",
+    "level",
+    "restart",
+    "wide"
+   ]
+  },
+  {
+   "client": "C3.2",
+   "rank": 9,
+   "rows": 115453,
+   "seconds": 380.9,
+   "mask_seconds": 3.28,
+   "data_messages": 1807,
+   "rounds": 1807,
+   "sent": 279330285,
+   "received": 769377,
+   "neighbours": 2,
+   "checked_replies": 0,
+   "reply_keys": [
+    "base_margin",
+    "bounds",
+    "drop",
+    "level",
+    "restart",
+    "wide"
+   ]
+  },
+  {
+   "client": "C3.3",
+   "rank": 10,
+   "rows": 115453,
+   "seconds": 380.9,
+   "mask_seconds": 3.17,
+   "data_messages": 1807,
+   "rounds": 1807,
+   "sent": 279330287,
+   "received": 769377,
+   "neighbours": 2,
+   "checked_replies": 0,
+   "reply_keys": [
+    "base_margin",
+    "bounds",
+    "drop",
+    "level",
+    "restart",
+    "wide"
+   ]
+  },
+  {
+   "client": "C3.4",
+   "rank": 11,
+   "rows": 115452,
+   "seconds": 380.9,
+   "mask_seconds": 3.26,
+   "data_messages": 1807,
+   "rounds": 1807,
+   "sent": 279330287,
+   "received": 769377,
+   "neighbours": 2,
+   "checked_replies": 0,
+   "reply_keys": [
+    "base_margin",
+    "bounds",
+    "drop",
+    "level",
+    "restart",
+    "wide"
+   ]
+  }
+ ],
+ "exit_codes": [
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0
+ ]
+}

@@ -1,0 +1,26 @@
+{
+ "name": "cap_old",
+ "controllers": 3,
+ "regions": 0,
+ "qbits": 0,
+ "subtraction": true,
+ "used_bins": true,
+ "graph": "auto",
+ "drop": "",
+ "init": "",
+ "hardened": false,
+ "attack": "",
+ "trees": 3,
+ "seconds": 6.4,
+ "model_sha256": "3d5097f106e7dce1560aaeb0f4f447039a63fc9ed4a3826475af1b668917e4ac",
+ "max_controller_sent": 3145464,
+ "max_controller_received": 9911,
+ "max_mask_seconds": 0.03,
+ "detections": [],
+ "exit_codes": [
+  0,
+  0,
+  0,
+  0
+ ]
+}
