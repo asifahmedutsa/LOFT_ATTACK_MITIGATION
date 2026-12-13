@@ -12,7 +12,7 @@
 # E5_TOPO=tree3 runs the three-switch tree (run_testbed.py --topo). E5_DEFS
 # overrides the defense list of the full matrix, E5_VARS the attacks (default A2 A4) and E5_DOM the
 # domain (default T1). E5_DUR sets the run length in s (default 300). E5_EXTRA adds run_testbed options
-# (e.g. --entry-log). A lock stops
+# (e.g. --entry-log), E5_ASTART the attack's start in s (default 50). A lock stops
 # two matrices from running at once (each run starts with mn -c, which tears down any other run).
 set -u
 cd "$(dirname "$0")/.."
@@ -54,7 +54,7 @@ for sp in "${specs[@]}"; do
     echo "=== [$n/${#specs[@]}] $name $(date +%T)"
     t_start=$(date +%s)
     sudo -n loft-testbed --domains "$1" --variant "$2" --defense "$def" $prefix --seed "$4" \
-        --duration "$5" --probe newflow ${E5_TOPO:+--topo $E5_TOPO} ${E5_CAP:+--capacity $E5_CAP} ${E5_BSCALE:+--benign-scale $E5_BSCALE} ${E5_EXTRA:-} --out "$name" > "$RUNS/$name.log" 2>&1
+        --duration "$5" --probe newflow ${E5_TOPO:+--topo $E5_TOPO} ${E5_CAP:+--capacity $E5_CAP} ${E5_BSCALE:+--benign-scale $E5_BSCALE} ${E5_ASTART:+--attack-start $E5_ASTART} ${E5_EXTRA:-} --out "$name" > "$RUNS/$name.log" 2>&1
     status=$?
     if [ $status -ne 0 ] || [ ! -f "$RUNS/$name/controller_$1.csv" ]; then
         echo "    FAILED (exit $status); see $RUNS/$name.log"; continue
@@ -69,7 +69,7 @@ for sp in "${specs[@]}"; do
         mkdir -p "$RUNS/_failed"; mv "$RUNS/$name" "$RUNS/_failed/$name.$(date +%s)"; continue
     fi
     mv "$RUNS/$name.log" "$RUNS/$name/runner.log"
-    python3 testbed/summarize_run.py "$RUNS/$name" ${E5_CAP:+--capacity $E5_CAP} > "$RUNS/$name/summary.txt"
+    python3 testbed/summarize_run.py "$RUNS/$name" ${E5_CAP:+--capacity $E5_CAP} ${E5_ASTART:+--attack-start $E5_ASTART} > "$RUNS/$name/summary.txt"
     grep -E "benign_harmed_pct|probe_post_success_pct|probe_post_connect_ms_median|decision_ms" \
         "$RUNS/$name/summary.txt" | tr -s ' ' | paste -sd ' '
 done

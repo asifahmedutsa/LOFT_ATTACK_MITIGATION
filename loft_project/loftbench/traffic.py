@@ -237,6 +237,60 @@ def generate_attack(variant: AttackVariant, start: float, duration: float,
             np.zeros(0, dtype=np.int64), [])
 
 
+def generate_alfo(variant: AttackVariant, start: float, duration: float,
+                  domain_idx: int, fid_offset: int, rng, owner_out=None):
+    """ALFO as the authors' ALFOAttack.py (docs/alfo_plan.md): every 8 s the attacker adds n new
+    flows (p 0.6) or drops its 2 n oldest (p 0.1) until it holds 15 n, then swaps its 5 n oldest
+    for 5 n new ones (p 0.2); every cycle T it sends one packet on each held flow, in g groups
+    spread over the cycle. Sources from 8 addresses, frames of 58-90 B."""
+    n, M, T, g = variant.step, variant.max_flows, variant.t1_range[0], variant.alfo_groups
+    pool_base = 0x0AFE0000 + domain_idx * 4096
+    held, flow_src, ts, fids = [], [], [], []
+    next_fid = fid_offset
+
+    def add(k):
+        nonlocal next_fid
+        held.extend(range(next_fid, next_fid + k))
+        flow_src.extend((pool_base + rng.integers(0, 8, k)).tolist())
+        if owner_out is not None:
+            owner_out.extend([0] * k)
+        next_fid += k
+
+    def drop(k):
+        if len(held) > k:
+            del held[:k]
+
+    def step():
+        r = rng.integers(1, 11)
+        if r < 2:
+            drop(2 * n)
+        elif r < 8:
+            add(n)
+
+    step()
+    t = t_create = start
+    while t < duration:
+        # Their loop sends, then sleeps out the cycle, so each check comes just after 8 s.
+        if t >= t_create + 8 - 1e-9:
+            if len(held) < M:
+                step()
+            elif rng.integers(1, 11) < 3:
+                drop(5 * n)
+                add(5 * n)
+            t_create = t
+        per = len(held) // g
+        for i in range(g):
+            f = np.array(held[i * per:(i + 1) * per], dtype=np.int64)
+            ts.append(t + i * T / g + np.arange(len(f)) / variant.burst_pps)
+            fids.append(f)
+        t += T
+    t = np.concatenate(ts)
+    f = np.concatenate(fids)
+    sz = 54 + 4 * rng.integers(1, 10, len(f))
+    keep = t < duration
+    return (t[keep], f[keep], sz[keep], np.array(flow_src, dtype=np.int64), [(start, duration)])
+
+
 def build_traffic(profile, domain_idx: int, variant, seed: int,
                   duration: float, attack_start: float) -> Traffic:
     rb = _rng("benign", profile.name, seed)
@@ -249,7 +303,8 @@ def build_traffic(profile, domain_idx: int, variant, seed: int,
     owner = []
     if variant is not None:
         ra = _rng("attack", profile.name, variant.name, seed)
-        at, af, asz, asrc, intervals = generate_attack(
+        gen = generate_alfo if variant.alfo_groups else generate_attack
+        at, af, asz, asrc, intervals = gen(
             variant, attack_start, duration, domain_idx, n_b, ra, owner_out=owner)
     else:
         at, af, asz, asrc, intervals = (np.zeros(0), np.zeros(0, dtype=np.int64),

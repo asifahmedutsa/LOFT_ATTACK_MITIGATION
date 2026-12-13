@@ -153,7 +153,13 @@ def main():
                 seen.add(f)
                 w.writerow([sip, a.dst, 17, sport(int(f)), dport(int(f)), int(a.mode == "attack"),
                             f"{t0 + tt:.3f}"])
-    print(f"{a.mode}: sent {sent} packets on {len(seen)} flows; lag {time.time() - t0 - a.duration:.1f}s")
+    lag = time.time() - t0 - a.duration
+    print(f"{a.mode}: sent {sent} packets on {len(seen)} flows; lag {lag:.1f}s")
+    if a.mode == "attack":
+        # Packets per second actually sent while attacking (docs/alfo_plan.md reports it).
+        span = float(t[-1] - t[0]) if len(t) > 1 else 0.0
+        with open(a.truth.replace(".csv", "_sent.txt"), "w") as fh:
+            fh.write(f"packets {sent} flows {len(seen)} schedule_span_s {span:.1f} lag_s {lag:.1f}\n")
 
 
 if __name__ == "__main__":

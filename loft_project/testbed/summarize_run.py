@@ -79,7 +79,7 @@ def summarize(d, attack_start, capacity=3500):
             return any(n[j] >= 0.98 * capacity for j in (i, i + 1) if j < len(n))
         ev = [e for e in ev if e["event"] != "evict" or full_at(e.get("sw"), float(e["t"]))]
         for e in ev:
-            if e["event"] in ("delete", "evict") and last_seen.get(key(e), -1.0) > float(e["t"]):
+            if e["event"] in ("delete", "evict", "ctl_evict") and last_seen.get(key(e), -1.0) > float(e["t"]):
                 back.add(key(e))
         drops = [(float(e["t"]), e["src"]) for e in ev if e["event"] == "drop_rule"]
         # Baselines' source blocks (permanent drop rules on a source IP): first time per address.
@@ -97,6 +97,7 @@ def summarize(d, attack_start, capacity=3500):
                     distinct_flows_installed=len(keys), distinct_flows_refused=len(refused),
                     deletes=int(last.get("deletes", 0)),
                     evictions=sum(e["event"] == "evict" for e in ev),
+                    ctl_evictions=sum(e["event"] == "ctl_evict" for e in ev),
                     demotes=int(last.get("demotes", 0)),
                     decision_ms=_stats([x["decision_ms"] for x in r]))
         ping = os.path.join(d, f"ping_{dom}.txt")

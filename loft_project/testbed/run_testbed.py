@@ -105,6 +105,8 @@ def main():
                     help="model file prefix: v21 (federated) or local (this controller only), both in "
                          "results/v21/exported; fedprox in results/v2/exported")
     ap.add_argument("--capacity", type=int, default=3500)
+    ap.add_argument("--ctl-evict", default="none", choices=["none", "fifo", "lru", "random"],
+                    help="controller eviction when the switch refuses an entry (docs/alfo_plan.md)")
     ap.add_argument("--idle", type=int, default=10, help="idle timeout of the per-flow entries, s")
     ap.add_argument("--duration", type=float, default=300)
     ap.add_argument("--attack-start", type=float, default=50)
@@ -153,6 +155,7 @@ def main():
                    LOFT_LEAN="0" if a.legacy_controller else "1",
                    LOFT_INSTALL_CLOCK=a.install_clock,
                    LOFT_ENTRYLOG="1" if a.entry_log else "0",
+                   LOFT_CTL_EVICT=a.ctl_evict, LOFT_SEED=str(a.seed),
                    PYTHONPATH=ROOT)
         if dm["access_dpid"] is not None:
             env["LOFT_ACCESS_DPID"] = str(dm["access_dpid"])

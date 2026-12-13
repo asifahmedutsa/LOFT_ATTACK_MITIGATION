@@ -83,6 +83,7 @@ class AttackVariant:
     n_attackers: int = 2
     refresh: bool = True                       # False: one-packet flows, never refreshed (flood)
     oneshot_per_new: int = 0                   # >0: also this many one-packet flows per new flow
+    alfo_groups: int = 0                       # >0: ALFO (loftbench.traffic.generate_alfo), sends per cycle
 
 
 VARIANTS: Dict[str, AttackVariant] = {
@@ -161,4 +162,15 @@ def attack_variant(key):
     if key == "ALA":
         return AttackVariant("ALA-306", 306, (1.0, 1.0), max_flows=10**9, src_mode="pool",
                              burst_pps=306.0, n_attackers=1, refresh=False, size_mode="benign")
+    # ALFO (docs/alfo_plan.md, Zeng et al. 2024, their ALFOAttack.py): one attacker; cycle T in
+    # t1_range, n new flows per step in step, at most 15 n held; n scaled by 3,500 / 1,500.
+    if key == "AF":
+        return AttackVariant("ALFO-FIFO", 233, (8.0, 8.0), max_flows=15 * 233, src_mode="pool",
+                             burst_pps=5000.0, n_attackers=1, alfo_groups=20)
+    if key == "AL":
+        return AttackVariant("ALFO-LRU", 233, (1.0, 1.0), max_flows=15 * 233, src_mode="pool",
+                             burst_pps=5000.0, n_attackers=1, alfo_groups=1)
+    if key == "AR":
+        return AttackVariant("ALFO-Random", 350, (8.0, 8.0), max_flows=15 * 350, src_mode="pool",
+                             burst_pps=5000.0, n_attackers=1, alfo_groups=1)
     raise KeyError(key)

@@ -320,6 +320,8 @@ class Switch:
         self.last_fids, self.new_since, self.del_since = np.zeros(0, np.int64), [], set()
         self.tracker = FeatureTracker(MAX_FLOWS, self.src_of, ctl.capacity, 1.0)
         self.install_t = np.zeros(MAX_FLOWS)
+        # --ctl-evict lru: the last poll at which each entry's packet count grew.
+        self.last_active, self.pk_prev = np.zeros(MAX_FLOWS), np.full(MAX_FLOWS, -1, np.int64)
         self.defense.reset({"cfg": None, "n_flows": MAX_FLOWS, "flow_src": self.src_of,
                             "flow_port": self.port_of, "n_ports": N_PORTS, "flow_dst": self.dst_of,
                             "flow_sport": self.sport_of, "flow_dport": self.dport_of})
@@ -351,7 +353,7 @@ class Switch:
         self._installs_seen = self._tf_last = 0
         self._parts = []
         self.cnt = dict(packet_in=0, table_full=0, installs=0, deletes=0, demotes=0, blocked=0,
-                        drop_rules=0, drop_rule_full=0, port_deletes=0)
+                        drop_rules=0, drop_rule_full=0, port_deletes=0, ctl_evictions=0)
         self.log = open(log_path, "w", newline="")
         self.w = csv.writer(self.log)
         self.w.writerow(LOG_COLS)
@@ -392,6 +394,12 @@ class LoftController(app_manager.RyuApp):
         self.evict_mode = "evict" in self.defense_name
         self.install_clock = os.environ.get("LOFT_INSTALL_CLOCK", "controller")
         self.xid_key, self.drop_xids, self.src_drop_xid = {}, set(), {}
+        # Controller eviction (docs/alfo_plan.md, run_testbed --ctl-evict): when the switch refuses
+        # an entry as the table is full, delete one entry by this rule and send the refused one
+        # once more. xid_fm keeps what is needed to resend; a resent flow-mod is not resent again.
+        self.ctl_evict = os.environ.get("LOFT_CTL_EVICT", "none")
+        self.ev_rng = np.random.default_rng(int(os.environ.get("LOFT_SEED", "0")))
+        self.xid_fm, self.resent = {}, set()
         # Ingress blocking (FEVER's permanent blocks, from 9 November 2026): a blocked host is
         # dropped at its own access port by one permanent rule above the per-flow rules, so its
         # packets reach no switch table and no controller. Before, the blocking switch kept a
@@ -547,8 +555,11 @@ class LoftController(app_manager.RyuApp):
         idle = int(round(float(S.defense.admit_timeouts(np.array([fid]), t, self.idle)[0])))
         fm = self._send_flow(dp, self._match(p, k), [p.OFPActionOutput(out)], max(idle, 1))
         self.xid_key[(S.dpid, fm.xid)] = k        # attribute a TABLE_FULL error to its flow
+        if self.ctl_evict != "none":
+            self.xid_fm[(S.dpid, fm.xid)] = (fid, out, max(idle, 1))
         S.last_install[k] = now
         S.install_t[fid] = round(t, 3)
+        S.last_active[fid] = t
         S.idle_of[fid] = max(idle, 1)
         S.cnt["installs"] += 1
         S.new_since.append(fid)
@@ -708,12 +719,46 @@ class LoftController(app_manager.RyuApp):
             if getattr(S.defense, "events", None) == "event":
                 self._overflow_event(S)
             k = self.xid_key.pop(x, None)
+            fm = self.xid_fm.pop(x, None)
+            if k is not None and fm is not None and x not in self.resent and self._ctl_evict(S, fm, k):
+                return
+            self.resent.discard(x)
             if k is not None:
                 now = time.time()
+                if fm is not None:
+                    S.del_since.add(fm[0])           # refused: not in the table
                 self.fw.writerow([round(now - self.t0, 3), "refused", *k, S.name])
                 if self.lean:
                     S.refused_until[k] = now + 1.0
                     S.last_install.pop(k, None)
+
+    def _ctl_evict(self, S, fm, k):
+        """--ctl-evict: delete one entry the controller believes installed (fifo: installed first;
+        lru: packet count grown longest ago; random: any), then resend the refused entry."""
+        fid, out, idle = fm
+        live = np.union1d(S.last_fids, np.array(S.new_since, np.int64))
+        if S.del_since:
+            live = np.setdiff1d(live, np.fromiter(S.del_since, np.int64))
+        live = live[live != fid]
+        if not len(live):
+            return False
+        if self.ctl_evict == "fifo":
+            v = live[np.argmin(S.install_t[live])]
+        elif self.ctl_evict == "lru":
+            v = live[np.lexsort((S.install_t[live], S.last_active[live]))[0]]
+        else:
+            v = live[self.ev_rng.integers(len(live))]
+        v = int(v)
+        t = time.time() - self.t0
+        self._delete(S, v)
+        S.cnt["ctl_evictions"] += 1
+        self.fw.writerow([round(t, 3), "ctl_evict", *S.key_of[v], S.name])
+        p = S.dp.ofproto_parser
+        m = self._send_flow(S.dp, self._match(p, k), [p.OFPActionOutput(out)], idle)
+        x = (S.dpid, m.xid)
+        self.xid_key[x], self.xid_fm[x] = k, fm
+        self.resent.add(x)
+        return True
 
     def _overflow_event(self, S):
         """rdefender-pf: rDefender's response to one overflow, on the entries of the last poll plus
@@ -813,6 +858,10 @@ class LoftController(app_manager.RyuApp):
             inst.append(t - s.duration_sec - s.duration_nsec * 1e-9)
         fids = np.array(fids, np.int64)
         pk, by = np.array(pk, np.int64), np.array(by, np.int64)
+        if self.ctl_evict != "none" and len(fids):
+            grew = pk > S.pk_prev[fids]
+            S.last_active[fids[grew]] = t
+            S.pk_prev[fids] = pk
         if self.evict_mode:
             self._evictions(S, t, fids, pk)
         if self.install_clock == "switch":
