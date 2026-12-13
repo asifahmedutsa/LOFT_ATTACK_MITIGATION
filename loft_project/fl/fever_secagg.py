@@ -38,6 +38,15 @@ Hardened protocol (FSA_HARDEN=1, 11 December 2026), for an aggregator that may d
 - FSA_ATTACK isolate@M, inconsistent@M or keyswap makes the aggregator deviate (tests); with FSA_HARDEN=0
   the same attacks show what the default protocol gives away.
 
+Simple protocol (FSA_SIMPLE=1, 13 December 2026), for trusted controllers and an aggregator that follows
+the protocol but may look at what it receives: no key shares and no signatures. When a controller drops out,
+the aggregator closes its connection (a late message is never read) and the others send the current message
+again without it, removing their masks with it; the aggregator stops if the live controllers' graph is no
+longer connected, since each part's sum would then be revealed. FSA_GRAPH=ring masks each controller with
+its two neighbours on the circle (the same as all pairs for 3 controllers). With 8-bit gradients the sums
+are 32 bits unless the total row count could overflow them (more than 2^31 / 255 rows), then 64 bits
+(FSA_WIDE=1 forces 64 bits).
+
 Transport (12 December 2026): every link runs over TLS 1.3 with certificates on both sides, issued by one
 certificate authority for the training (here created by main in a private temporary directory; in a
 deployment each party creates its own key and the operators certify it). The receiving side checks that
@@ -86,6 +95,11 @@ USED = os.environ.get("FSA_USED", "1") == "1"
 GRAPH = os.environ.get("FSA_GRAPH", "auto")
 SEED = int(os.environ.get("FSA_SEED", "0"))
 HARDEN = os.environ.get("FSA_HARDEN", "0") == "1"
+SIMPLE = os.environ.get("FSA_SIMPLE", "0") == "1" and not HARDEN
+WIDE = os.environ.get("FSA_WIDE", "0") == "1"
+NOMASK = os.environ.get("FSA_NOMASK", "0") == "1"          # test control only: masks off
+AUDIT = os.environ.get("FSA_AUDIT", "")                     # test only: save what the aggregator receives
+AUDIT_MSGS = 4                                               # data messages saved (counts, base, first levels)
 ATTACK = os.environ.get("FSA_ATTACK", "")
 ATTACK_KIND, ATTACK_AT = (ATTACK.split("@") + ["2"])[:2] if ATTACK else ("", "-1")
 ATTACK_AT = int(ATTACK_AT)
@@ -97,7 +111,6 @@ D = len(GRID)
 # quantization scales: gradients in [-1, 1], hessians in [0, 0.25] for the logistic loss
 SG = float(2 ** (QBITS - 1) - 1) if QBITS else 0.0
 SH = float(2 ** QBITS - 1) / 0.25 if QBITS else 0.0
-TREE_DT = np.uint32 if QBITS else np.uint64
 
 
 def names(n):
@@ -128,7 +141,7 @@ def split_data(n):
 def graph(n):
     """Neighbours of each controller: all others, or a circulant graph of even degree k over a random
     permutation (public seed)."""
-    k = 2 * math.ceil(math.log2(n)) if n > 1 else 0
+    k = 2 if GRAPH == "ring" else 2 * math.ceil(math.log2(n)) if n > 1 else 0
     if GRAPH == "full" or k >= n - 1:
         return [sorted(set(range(n)) - {i}) for i in range(n)]
     perm = np.random.default_rng(12345).permutation(n)
@@ -448,7 +461,7 @@ def _controller(name, rank, path, address, q, sign_sk, roster, pki, server_name)
     keys, skeys = {}, {}
     for j in nbrs:
         keys[j], skeys[j] = pair_keys(sk, pubs[j])
-    if not HARDEN:
+    if not HARDEN and not SIMPLE:
         secret = int.from_bytes(raw(sk), "big")
         shares = shamir_split(secret, [j + 1 for j in nbrs], t)
         ct = {j: ChaCha20Poly1305(skeys[j]).encrypt(rank.to_bytes(12, "big"), shares[j + 1].to_bytes(66, "big"),
@@ -468,13 +481,14 @@ def _controller(name, rank, path, address, q, sign_sk, roster, pki, server_name)
         if drop_at is not None and st["msg"] >= drop_at:
             os._exit(0)                                 # this controller leaves before sending
         t0 = time.time()
-        u = mask_vec(v, keys, rank, st["msg"])
+        u = v.copy() if NOMASK else mask_vec(v, keys, rank, st["msg"])
         st["mask_s"] += time.time() - t0
         up.send(("V", u.dtype.str, u.tobytes()))
         st["msg"] += 1
         st["rounds"] += 1
         while True:
             r = up.get()
+            st.setdefault("reply_keys", set()).update(r)       # what a controller is ever told
             if HARDEN:
                 st["chain"] = hashlib.sha256(st["chain"] + up.last).digest()
                 st["replies"] += 1
@@ -518,6 +532,7 @@ def _controller(name, rank, path, address, q, sign_sk, roster, pki, server_name)
     r = agg(encode(np.array([y.sum(), float(n)])))
     while r.get("restart"):
         r = agg(encode(np.array([y.sum(), float(n)])))
+    wide = bool(r.get("wide"))
     margin =(predict_margin(json.load(open(INIT)), X) if INIT else np.full(n, r["base_margin"]))
     trees = 0
     while trees < TREES:
@@ -540,7 +555,7 @@ def _controller(name, rank, path, address, q, sign_sk, roster, pki, server_name)
             vec = np.bincount(idx, np.repeat(g[rr], D), minlength=S * 2 * L)
             vec += np.bincount(idx + L, np.repeat(h[rr], D), minlength=S * 2 * L)
             if QBITS:
-                u = np.rint(vec).astype(np.int64).astype(np.uint32)
+                u = np.rint(vec).astype(np.int64).astype(np.uint64 if wide else np.uint32)
             else:
                 u = encode(vec)
             r = agg(u)
@@ -575,7 +590,8 @@ def _controller(name, rank, path, address, q, sign_sk, roster, pki, server_name)
     up.get()
     q.put(dict(client=name, rank=rank, rows=int(n), seconds=round(time.time() - t0, 1),
                mask_seconds=round(st["mask_s"], 2), data_messages=st["msg"], rounds=st["rounds"],
-               sent=up.sent, received=up.recv, neighbours=len(nbrs), checked_replies=st["replies"]))
+               sent=up.sent, received=up.recv, neighbours=len(nbrs), checked_replies=st["replies"],
+               reply_keys=sorted(st.get("reply_keys", ()))))
 
 
 # ---- regional aggregator: sums its controllers' masked vectors, relays everything else ----
@@ -695,6 +711,10 @@ class Children:
                     msgs[i] = self.ctrl[i].get()
                 except (EOFError, OSError):
                     missing.append(i)
+                    try:
+                        self.ctrl[i].c.s.close()       # a late message from it is never read
+                    except OSError:
+                        pass
             vs = [m for m in msgs.values() if m[0] == "V"]
             if vs:
                 dt = np.dtype(vs[0][1])
@@ -751,7 +771,7 @@ def _aggregator(listener, n, members, out, q, st):
         ch.reply(None, per)
     else:
         ch.reply(setup)
-    if not HARDEN:
+    if not HARDEN and not SIMPLE:
         _, sh, _ = ch.gather()                         # every controller's encrypted shares, routed
         per = {i: {"shares": {}} for i in range(n)}
         for o, m in sh.items():
@@ -861,6 +881,12 @@ def _aggregator(listener, n, members, out, q, st):
         _, tot, missing = ch.gather()
         st["rounds"] += 1
         msg = st["msg"]
+        if AUDIT and st.get("audit_n", 0) < AUDIT_MSGS + 2:
+            # everything the aggregator holds for this message: each controller's vector and the sum
+            st["audit_n"] = st.get("audit_n", 0) + 1
+            np.savez(f"{AUDIT}/msg{st['audit_n'] - 1:02d}.npz", message=msg, total=tot,
+                     missing=np.array(missing, np.int64), ranks=np.array(sorted(ch.indiv), np.int64),
+                     **{f"c{i}": v for i, v in ch.indiv.items()})
         st["msg"] += 1
         if ATTACK and "checked_message" not in st["attack"] and (
                 st["attack"].get("sent_at_message") is not None or (ATTACK_KIND == "keyswap" and msg == ATTACK_AT)):
@@ -868,6 +894,13 @@ def _aggregator(listener, n, members, out, q, st):
             if HARDEN or ATTACK_KIND != "inconsistent":
                 raise Abort("attack test finished")
         new = [d for d in missing if d not in dropped]
+        if SIMPLE:
+            if new:
+                dropped.update(new)
+                st["drops"].append(dict(controllers=new, message=msg))
+                if not safe(ch.live, nbrs) or len(ch.live) < 2:
+                    raise Abort(f"live controllers {sorted(ch.live)} no longer connected")
+            return tot, new
         if HARDEN:
             if new:
                 if ATTACK:
@@ -903,8 +936,8 @@ def _aggregator(listener, n, members, out, q, st):
         return tot, new
 
     counts, drop = gather_vec()
-    while HARDEN and drop:                             # the message is discarded and sent again
-        answer({"restart": True})
+    while (HARDEN or SIMPLE) and drop:                 # the message is discarded and sent again
+        answer({"restart": True, "drop": drop})
         counts, drop = gather_vec()
     total = np.rint(decode(counts)).astype(np.int64).reshape(D, CELLS)
     bounds = cuts_from_counts(total, PARAMS["max_bin"])
@@ -917,14 +950,15 @@ def _aggregator(listener, n, members, out, q, st):
     bpos = np.concatenate([np.arange(b) for b in nbin])
     nb = np.array([len(b) for b in bounds])
     sb, drop = gather_vec()
-    while HARDEN and drop:
-        answer({"restart": True})
+    while (HARDEN or SIMPLE) and drop:
+        answer({"restart": True, "drop": drop})
         sb, drop = gather_vec()
     sy, sn = decode(sb)
     p0 = sy / sn
     base = float(np.log(p0 / (1 - p0)))
     base_box[0] = base
-    answer({"base_margin": base, "drop": drop})
+    wide = bool(QBITS) and (WIDE or sn * (2 ** QBITS - 1) >= 2 ** 31)   # 32-bit sums could overflow
+    answer({"base_margin": base, "drop": drop, "wide": wide})
     init = json.load(open(INIT)) if INIT else None
     lam, mcw, eta, B = PARAMS["reg_lambda"], PARAMS["min_child_weight"], PARAMS["eta"], PARAMS["max_bin"]
 
@@ -932,7 +966,9 @@ def _aggregator(listener, n, members, out, q, st):
         return 0.0 if H < mcw else float(-G / (H + lam) * eta)
 
     def to_float(u):
-        return u.view(np.int32).astype(np.float64) if QBITS else decode(u)
+        if QBITS:
+            return u.view(np.int64 if u.dtype == np.uint64 else np.int32).astype(np.float64)
+        return decode(u)
 
     trees = []
     while len(trees) < TREES:
@@ -944,8 +980,8 @@ def _aggregator(listener, n, members, out, q, st):
         restart = False
         for depth in range(PARAMS["max_depth"]):
             S, drop = gather_vec()
-            if drop and HARDEN:                         # discard this message and build the tree again
-                answer({"restart": True})
+            if drop and (HARDEN or SIMPLE):             # discard this message and build the tree again
+                answer({"restart": True, "drop": drop})
                 restart = True
                 break
             if drop:
@@ -1079,7 +1115,7 @@ def main(name):
     m = json.load(open(out)) if os.path.exists(out) else None
     ctrl = [r for r in info if r["client"].startswith("C") and "sent" in r]
     log = dict(name=name, controllers=N, regions=REGIONS, qbits=QBITS, subtraction=SUB, used_bins=USED,
-               graph=GRAPH, drop=DROP, init=INIT, hardened=HARDEN, attack=ATTACK, transport="TLS 1.3, mutual",
+               graph=GRAPH, drop=DROP, init=INIT, hardened=HARDEN, simple=SIMPLE, attack=ATTACK, transport="TLS 1.3, mutual",
                trees=len(m["trees"]) if m else 0, seconds=round(secs, 1),
                model_sha256=hashlib.sha256(json.dumps(m["trees"]).encode()).hexdigest() if m else None,
                max_controller_sent=max((r["sent"] for r in ctrl), default=None),
