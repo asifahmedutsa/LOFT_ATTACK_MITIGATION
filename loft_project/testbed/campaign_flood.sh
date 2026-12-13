@@ -1,7 +1,6 @@
 #!/bin/bash
 # High-rate floods of new flows (docs/flood_plan.md): LA, ALA and HA (rDefender's attacks), one attacker,
-# against no defense, FEVER (fever-fl-ll), FEVER with the secure-mode detector (fever-sa) and rDefender,
-# seeds 4490-4492: 36 runs, by seed, attack, then method, after one load check (HA, no defense, seed
+# against no defense and FEVER with the secure-mode detector (fever-sa), seeds 4490-4492: 18 runs, by seed, attack, then method, after one load check (HA, no defense, seed
 # 4489, not a result). A second pass reruns once every run that failed or was invalid. Run names
 # fl_T1B_<LA|ALA|HA>_<method>_s<seed>. Decision rule in docs/flood_plan.md and testbed/analyze_flood.py,
 # committed before the runs.
@@ -10,7 +9,7 @@ set -u
 cd "$(dirname "$0")/.."
 OUT=results/flood
 mkdir -p "$OUT"
-METHODS="none fever-fl-ll fever-sa rdefender"
+METHODS="none fever-sa"
 
 run() {   # attack seed methods tag
     while pgrep -x chrome >/dev/null || pgrep -x zoom >/dev/null; do sleep 60; done

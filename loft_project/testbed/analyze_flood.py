@@ -1,6 +1,6 @@
 """High-rate floods of new flows (testbed/campaign_flood.sh, docs/flood_plan.md): measures of the runs
-fl_T1B_<LA|ALA|HA>_<method>_s<seed> and the decision rule, fixed before the runs, for FEVER (fever-fl-ll)
-and fever-sa against no defense: F1 the attacker blocked in all three runs, mean first block at most
+fl_T1B_<LA|ALA|HA>_<method>_s<seed> and the decision rule, fixed before the runs, for FEVER with the
+secure-mode detector (fever-sa) against no defense: F1 the attacker blocked in all three runs, mean first block at most
 30 s after the attack starts; F2 mean attack occupancy at most half of no defense's; F3 no benign host blocked and mean harm at
 most no defense's plus 0.5 points. Writes results/flood/runs.csv and report.md.
 
@@ -22,10 +22,10 @@ OUT = os.path.join(HERE, "..", "results", "flood")
 SEEDS = (4490, 4491, 4492)
 ATTACKS = [("LA", "LA, 300 new flows/s", 300), ("ALA", "ALA, 306 new flows/s, benign sizes", 306),
            ("HA", "HA, 2,000 new flows/s", 2000)]
-METHODS = ["none", "fever-fl-ll", "fever-sa", "rdefender"]
+METHODS = ["none", "fever-sa"]
 LABEL = {"none": "No defense", "fever-fl-ll": "FEVER", "fever-sa": "FEVER, secure-mode detector",
          "rdefender": "rDefender"}
-TESTED = ("fever-fl-ll", "fever-sa")
+TESTED = ("fever-sa",)
 ATTACKER_MAC = "00:00:00:00:01:05"
 
 
