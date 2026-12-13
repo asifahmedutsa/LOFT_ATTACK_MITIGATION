@@ -9,8 +9,8 @@ P2 Hidden vectors: for every controller and every proper subset tested (all for 
    the true one: at most 0.1 % of entries equal, and neither the test of zero Pearson correlation nor the
    chi-square test of the top 8 bits against uniform is rejected at 0.001 / (number of tests) (Bonferroni).
 P3 Control: with masks off, the same tests must fail (each vector equals the controller's true vector).
-P4 Same models: masks do not change the trees (a3 = a3_nomask; w3, 64-bit sums, = a3); f3 equals
-   fever-sa8 (results/fevsa/n3_q8); f24 equals the 24-controller 8-bit model of results/fevsa_hard/d_n24;
+P4 Same models: masks do not change the trees (a3 = a3_nomask); f3 equals fever-sa (results/fevsa/n3_all,
+   the detector of the 45 testbed runs); f24 equals results/fevsa/n24_all (24 controllers, 10 neighbours);
    f12_drop finishes 300 trees.
 P5 Split only: a controller is only ever told bounds, base score, split decisions, restarts, drops and the
    end, never a histogram, and receives at most 2 MB per training.
@@ -31,7 +31,6 @@ import numpy as np
 
 R = "results/secproof"
 WORDS = [b"HELLO", b"bounds", b"base_margin", b"level", b"restart"]
-SG, SH = 127.0, 255 / 0.25                     # 8-bit scales of fl/fever_secagg.py
 SCALE = 2.0 ** 40
 REPLY_OK = {"bounds", "base_margin", "wide", "drop", "level", "restart", "bye"}
 
@@ -88,21 +87,18 @@ class Truth:
         p0 = sy / sn
         self.margin = float(np.log(p0 / (1 - p0)))
 
-    def root(self, i, attempt, wide=False):
-        """Root histograms of the first tree, attempt 0 or a resend after a dropout (fresh rounding)."""
+    def root(self, i, attempt=0):
+        """Root histograms of the first tree in 64-bit fixed point (no 8-bit rounding, so a resend after a
+        dropout sends the same vector)."""
         _, y = self.rows[i]
         C, n = self.C[i], len(y)
         bins = np.stack([np.searchsorted(self.bounds[j], C[:, j], side="right") for j in range(self.D)], 1)
         idx = (self.off[None, :] + bins).ravel()
         p = 1 / (1 + np.exp(-np.full(n, self.margin)))
         g, h = p - y, np.maximum(p * (1 - p), 1e-16)
-        rng = np.random.default_rng([0, i])
-        for _ in range(attempt + 1):
-            gq = np.floor(g * SG + rng.random(n))
-            hq = np.floor(h * SH + rng.random(n))
-        vec = np.bincount(idx, np.repeat(gq, self.D), minlength=2 * self.L)
-        vec += np.bincount(idx + self.L, np.repeat(hq, self.D), minlength=2 * self.L)
-        return np.rint(vec).astype(np.int64).astype(np.uint64 if wide else np.uint32)
+        vec = np.bincount(idx, np.repeat(g, self.D), minlength=2 * self.L)
+        vec += np.bincount(idx + self.L, np.repeat(h, self.D), minlength=2 * self.L)
+        return np.round(vec * SCALE).astype(np.int64).view(np.uint64)
 
 
 def hidden(v, t):
@@ -206,8 +202,9 @@ def log(name):
 def main():
     L = ["# Proof of the simple secure protocol", "",
          "fl/fever_secagg.py with FSA_SIMPLE=1 (no key shares, no signatures; a dropout means the current message "
-         "is sent again without that controller), FSA_GRAPH=ring (two masking partners per controller), 8-bit "
-         "gradients, split-only replies, TLS 1.3 with certificates on both sides. Runs by fl/run_secproof.sh; "
+         "is sent again without that controller), FSA_GRAPH=ring (two masking partners per controller), exact "
+         "64-bit fixed-point sums (no 8-bit gradients), histogram subtraction and used bins only, split-only "
+         "replies, TLS 1.3 with certificates on both sides. Runs by fl/run_secproof.sh; "
          "criteria P1-P7 fixed before the runs (results/secproof/criteria.md). Each controller's true vectors are "
          "recomputed here from its own data file, independently of the trainer.", ""]
     res = {}
@@ -224,7 +221,7 @@ def main():
     m_tests = sum(len([x for x in r if x["eq"] is not None]) for r, _, c in allrows.values() if not c)
     L += ["## P1-P3: what the aggregator holds", "",
           "Messages saved: 0 = bin counts of every feature (17 x 4,096 cells, 64-bit), 1 = row and attack-row "
-          "counts, 2 on = histograms of the first tree's root (32-bit sums). For each controller and each proper "
+          "counts, 2 on = histograms of the first tree's root (64-bit fixed point). For each controller and each proper "
           "subset, the sum the aggregator can form is compared with the true sum.", "",
           "| Run | Controllers | Tests | Sums correct (P1) | Largest share of equal entries | Largest abs(r) | "
           "Smallest p (correlation) | Smallest p (uniform) | Bonferroni level | Failed tests | Verdict |",
@@ -255,14 +252,13 @@ def main():
                   "for that message hides the survivors' data (included above), and the resend's total equals the "
                   "survivors' true sum."]
     # P4
-    ref3 = json.load(open("results/fevsa/n3_q8_log.json"))["model_sha256"]
-    ref24 = json.load(open("results/fevsa_hard/d_n24_log.json"))["model_sha256"]
-    lg = {k: log(k) for k in ("a3", "a3_nomask", "w3", "f3", "f24", "f12_drop")}
+    ref3 = json.load(open("results/fevsa/n3_all_log.json"))["model_sha256"]
+    ref24 = json.load(open("results/fevsa/n24_all_log.json"))["model_sha256"]
+    lg = {k: log(k) for k in ("a3", "a3_nomask", "f3", "f24", "f12_drop")}
     sha = {k: (v["model_sha256"] if v else None) for k, v in lg.items()}
     checks = [("masks do not change the trees: a3 = a3_nomask", sha["a3"] is not None and sha["a3"] == sha["a3_nomask"]),
-              ("64-bit sums give the same trees: w3 = a3", sha["w3"] is not None and sha["w3"] == sha["a3"]),
-              ("3 controllers, 300 trees: f3 = fever-sa8 (results/fevsa/n3_q8)", sha["f3"] == ref3),
-              ("24 controllers, ring: f24 = results/fevsa_hard/d_n24 (all-pairs graph of degree 10)", sha["f24"] == ref24),
+              ("3 controllers, 300 trees: f3 = fever-sa (results/fevsa/n3_all, tested on the testbed)", sha["f3"] == ref3),
+              ("24 controllers, ring: f24 = results/fevsa/n24_all (10 neighbours)", sha["f24"] == ref24),
               ("12 controllers with a dropout: f12_drop finishes 300 trees", bool(lg["f12_drop"]) and lg["f12_drop"]["trees"] == 300)]
     res["P4"] = all(c for _, c in checks)
     L += ["", "## P4: same models", ""] + [f"- {t}: {'yes' if c else 'NO'}" for t, c in checks]
